@@ -62,7 +62,6 @@
   const ffmpegLog = document.getElementById("ffmpeg-log");
   const errorBox = document.getElementById("error-box");
   const resultCard = document.getElementById("result-card");
-  const tileGrid = document.getElementById("tile-grid");
   const downloadBtn = document.getElementById("download-btn");
 
   const STORAGE_KEY = "sd-screensaver-target-profile";
@@ -591,7 +590,6 @@
     isBusy = true;
     clearError();
     clearTileUrls();
-    tileGrid.innerHTML = "";
     resultCard.classList.add("hidden");
     ffmpegLog.textContent = "";
     generateBtn.disabled = true;
@@ -638,7 +636,6 @@
         buildPageManifest(cols, rows, targetProfileUUID, targetPageIndex)
       );
 
-      tileGrid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
       const tileElements = [];
 
       if (isStaticImageFile(selectedFile)) {
@@ -714,16 +711,6 @@
         // Clean up input video from WASM FS
         await ff.deleteFile(inputName);
       }
-
-      // Render tiles row-major (j then i) so preview matches the physical Stream Deck
-      tileElements
-        .sort((a, b) => a.j - b.j || a.i - b.i)
-        .forEach(({ blobUrl, i, j }) => {
-          const img = document.createElement("img");
-          img.src = blobUrl;
-          img.alt = `Key ${i},${j}`;
-          tileGrid.appendChild(img);
-        });
 
       setStatus("Packaging .streamDeckProfile archive…", 96);
       generatedBlob = await zip.generateAsync({ type: "blob" });
