@@ -13,24 +13,49 @@
   <body>
     <main class="container">
       <header class="header">
-        <div class="badge">100% Client-Side &middot; ffmpeg.wasm</div>
+        <div class="badge">Runs privately in your browser &middot; No uploads</div>
         <h1>Stream Deck Animated Screensaver</h1>
         <p class="subtitle">
-          Convert any video into an Elgato <code>.streamDeckProfile</code> animated screensaver directly in your browser. Nothing is uploaded.
+          Turn any video or GIF into an animated Elgato <code>.streamDeckProfile</code> right here.
         </p>
       </header>
 
-      <section class="card">
+      <section class="card main-card">
+        <div class="step-label">1. Choose media</div>
         <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Choose a video file">
           <input id="file-input" type="file" accept="video/*,image/gif,image/png,image/jpeg,image/webp,.mkv,.avi,.mov,.webm,.mp4,.gif,.png" hidden />
           <div id="dropzone-prompt" class="dropzone-prompt">
-            <svg class="upload-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-              <polyline points="17 8 12 3 7 8" />
-              <line x1="12" y1="3" x2="12" y2="15" />
+            <!-- Stylized video -> Stream Deck 5x3 grid graphic -->
+            <svg class="hero-graphic" viewBox="0 0 220 76" fill="none" aria-hidden="true">
+              <!-- Video frame -->
+              <rect x="6" y="10" width="76" height="56" rx="10" fill="rgba(108, 140, 255, 0.12)" stroke="rgba(108, 140, 255, 0.55)" stroke-width="1.75" />
+              <polygon points="36,26 36,50 56,38" fill="rgba(108, 140, 255, 0.85)" />
+              <!-- Arrow -->
+              <path d="M94 38 H120" stroke="rgba(154, 163, 184, 0.7)" stroke-width="2" stroke-linecap="round" stroke-dasharray="3 3" />
+              <polyline points="114,31 122,38 114,45" stroke="rgba(154, 163, 184, 0.9)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+              <!-- Stream Deck 5x3 chassis -->
+              <rect x="132" y="10" width="82" height="56" rx="10" fill="#111520" stroke="rgba(255, 255, 255, 0.18)" stroke-width="1.5" />
+              <!-- Row 1 -->
+              <rect x="140" y="18" width="11" height="11" rx="2.5" fill="rgba(108, 140, 255, 0.72)" />
+              <rect x="154" y="18" width="11" height="11" rx="2.5" fill="rgba(108, 140, 255, 0.58)" />
+              <rect x="168" y="18" width="11" height="11" rx="2.5" fill="rgba(108, 140, 255, 0.48)" />
+              <rect x="182" y="18" width="11" height="11" rx="2.5" fill="rgba(69, 212, 154, 0.45)" />
+              <rect x="196" y="18" width="11" height="11" rx="2.5" fill="rgba(69, 212, 154, 0.65)" />
+              <!-- Row 2 -->
+              <rect x="140" y="32.5" width="11" height="11" rx="2.5" fill="rgba(108, 140, 255, 0.85)" />
+              <rect x="154" y="32.5" width="11" height="11" rx="2.5" fill="rgba(108, 140, 255, 0.7)" />
+              <rect x="168" y="32.5" width="11" height="11" rx="2.5" fill="rgba(130, 157, 255, 0.65)" />
+              <rect x="182" y="32.5" width="11" height="11" rx="2.5" fill="rgba(69, 212, 154, 0.62)" />
+              <rect x="196" y="32.5" width="11" height="11" rx="2.5" fill="rgba(69, 212, 154, 0.78)" />
+              <!-- Row 3 -->
+              <rect x="140" y="47" width="11" height="11" rx="2.5" fill="rgba(108, 140, 255, 0.52)" />
+              <rect x="154" y="47" width="11" height="11" rx="2.5" fill="rgba(108, 140, 255, 0.44)" />
+              <rect x="168" y="47" width="11" height="11" rx="2.5" fill="rgba(69, 212, 154, 0.4)" />
+              <rect x="182" y="47" width="11" height="11" rx="2.5" fill="rgba(69, 212, 154, 0.55)" />
+              <rect x="196" y="47" width="11" height="11" rx="2.5" fill="rgba(69, 212, 154, 0.7)" />
             </svg>
             <p class="drop-title">Drop a video here, or <span class="link-text">browse</span></p>
-            <p class="drop-hint">MP4, WebM, MOV, MKV, AVI, GIF</p>
+            <p class="drop-hint">MP4, WebM, MOV, MKV, AVI, GIF, PNG</p>
           </div>
           <div id="preview-wrapper" class="preview-wrapper hidden">
             <div class="preview-stage">
@@ -46,130 +71,76 @@
           </div>
         </div>
 
-        <div class="output-mode-section">
-          <div class="field">
-            <label>Output Mode</label>
-            <div class="segmented" role="group" aria-label="Output Mode">
-              <button type="button" class="seg-btn active" data-output-mode="new">
-                <strong>New screensaver</strong>
-                <span>Create a blank tile profile</span>
-              </button>
-              <button type="button" class="seg-btn" data-output-mode="alter">
-                <strong>Alter existing profile / backup</strong>
-                <span>Replace button icons with tiles</span>
-              </button>
-            </div>
+        <div class="how-it-works" aria-label="How it works">
+          <div class="how-step">
+            <span class="how-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="17 8 12 3 7 8" />
+                <line x1="12" y1="3" x2="12" y2="15" />
+              </svg>
+            </span>
+            <span><strong>1. Drop media</strong><small>Video, GIF, or image</small></span>
           </div>
-
-          <div id="alter-panel" class="alter-panel hidden">
-            <div id="alter-dropzone" class="target-dropzone" tabindex="0" role="button" aria-label="Import Stream Deck profile or backup to alter">
-              <input id="alter-file-input" type="file" accept=".streamDeckProfile,.streamDeckProfilesBackup,.zip" hidden />
-              <span class="drop-title">Drop a <code>.streamDeckProfile</code> or <code>.streamDeckProfilesBackup</code>, or <span class="link-text">browse</span></span>
-              <span class="drop-hint">All existing actions, toggles, settings, and other pages are preserved &mdash; only button icons are replaced with tiles.</span>
-            </div>
-
-            <div id="alter-selectors" class="alter-selectors hidden">
-              <div class="field">
-                <label for="alter-profile-select">Profile</label>
-                <select id="alter-profile-select" class="select-input"></select>
-              </div>
-              <div class="field">
-                <label for="alter-page-select">Page</label>
-                <select id="alter-page-select" class="select-input"></select>
-              </div>
-            </div>
-
-            <label class="checkbox-row">
-              <input id="alter-overlay-icons" type="checkbox" checked />
-              <span>Keep &amp; overlay existing transparent icons (with drop shadow)</span>
-            </label>
-
-            <div id="alter-status" class="target-status hidden"></div>
+          <div class="how-arrow" aria-hidden="true">&rarr;</div>
+          <div class="how-step">
+            <span class="how-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                <rect x="14" y="3" width="7" height="7" rx="1.5" />
+                <rect x="3" y="14" width="7" height="7" rx="1.5" />
+                <rect x="14" y="14" width="7" height="7" rx="1.5" />
+              </svg>
+            </span>
+            <span><strong>2. Adjust preview</strong><small>Pan, zoom, and trim</small></span>
           </div>
-        </div>
-
-        <div class="controls-grid">
-          <div class="field">
-            <label for="model-select">Stream Deck Model</label>
-            <div class="segmented" role="group" aria-label="Stream Deck Model">
-              <button type="button" class="seg-btn active" data-model="standard">
-                <strong>Standard</strong>
-                <span>5 &times; 3 (15 keys)</span>
-              </button>
-              <button type="button" class="seg-btn" data-model="xl">
-                <strong>XL</strong>
-                <span>8 &times; 4 (32 keys)</span>
-              </button>
-            </div>
-          </div>
-
-          <div id="profile-name-field" class="field">
-            <label for="profile-name">Profile Name</label>
-            <input id="profile-name" type="text" placeholder="My Screensaver" autocomplete="off" />
-          </div>
-        </div>
-
-        <div id="return-section" class="return-section">
-          <div class="field">
-            <label>When any key is pressed</label>
-            <div class="segmented" role="group" aria-label="Key press behavior">
-              <button type="button" class="seg-btn active" data-target-mode="next">
-                <strong>Next profile</strong>
-                <span>Default behavior</span>
-              </button>
-              <button type="button" class="seg-btn" data-target-mode="specific">
-                <strong>Return to profile</strong>
-                <span>Recommended for multiple</span>
-              </button>
-            </div>
-          </div>
-
-          <div id="next-profile-tip" class="info-box">
-            <strong>Tip:</strong> Pressing any key while the screensaver is active switches to the next profile, so place it last in your profile list. Creating multiple screensavers? Choose <strong>Return to profile</strong> above to make every key jump straight back to your main profile.
-          </div>
-
-          <div id="target-profile-panel" class="target-profile-panel hidden">
-            <div id="target-dropzone" class="target-dropzone" tabindex="0" role="button" aria-label="Import Stream Deck profile or backup">
-              <input id="target-file-input" type="file" accept=".streamDeckProfile,.streamDeckProfilesBackup,.zip" hidden />
-              <span class="drop-title">Drop any exported <code>.streamDeckProfile</code> or <code>.streamDeckProfilesBackup</code>, or <span class="link-text">browse</span></span>
-              <span class="drop-hint">No special button needed &mdash; we read the profile ID directly from the archive.</span>
-            </div>
-
-            <div id="target-picker-row" class="field hidden">
-              <label for="target-profile-select">Choose target profile</label>
-              <select id="target-profile-select" class="select-input"></select>
-            </div>
-
-            <div id="target-status" class="target-status hidden"></div>
-
-            <div class="target-manual-grid">
-              <div class="field">
-                <label for="target-uuid-input">Target Profile UUID</label>
-                <input id="target-uuid-input" type="text" placeholder="e.g. c7e6cbd6-e201-4046-8a5d-c8ff2cb01d6e" autocomplete="off" />
-              </div>
-              <div class="field field-page">
-                <label for="target-page-input">Page Index</label>
-                <input id="target-page-input" type="number" min="0" value="1" />
-              </div>
-            </div>
+          <div class="how-arrow" aria-hidden="true">&rarr;</div>
+          <div class="how-step">
+            <span class="how-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+            </span>
+            <span><strong>3. Download &amp; open</strong><small>Double-click to import</small></span>
           </div>
         </div>
 
         <div id="deck-preview-section" class="deck-preview-section hidden">
+          <div class="step-label">2. Preview &amp; trim</div>
           <div class="deck-preview-header">
             <label for="gap-input">Live Stream Deck Preview <span class="hint-inline">(drag to pan, scroll to zoom)</span></label>
-            <div class="deck-preview-controls">
+            <div class="deck-preview-actions">
+              <button id="play-pause-btn" type="button" class="btn-ghost btn-with-icon">
+                <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="6" y="4" width="4" height="16" rx="1" />
+                  <rect x="14" y="4" width="4" height="16" rx="1" />
+                </svg>
+                Pause
+              </button>
               <select id="fit-mode-select" class="select-compact" aria-label="Fit mode">
                 <option value="fill" selected>Fit: Fill</option>
                 <option value="stretch">Fit: Stretch</option>
               </select>
-              <span class="gap-inline-label">Zoom: <strong id="zoom-value">1.0&times;</strong></span>
-              <input id="zoom-input" type="range" min="1" max="4" value="1" step="0.05" aria-label="Zoom" />
-              <span class="gap-inline-label">Key gap margin: <strong id="gap-value">12.5%</strong></span>
-              <input id="gap-input" type="range" min="0" max="25" value="12.5" step="0.5" aria-label="Key gap margin" />
-              <button id="reset-crop-btn" type="button" class="btn-ghost">Reset</button>
-              <button id="play-pause-btn" type="button" class="btn-ghost">Pause</button>
+              <button id="reset-crop-btn" type="button" class="btn-ghost btn-with-icon">
+                <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                  <polyline points="3 3 3 8 8 8" />
+                </svg>
+                Reset
+              </button>
             </div>
+          </div>
+          <div class="deck-sliders-row">
+            <label class="slider-control" for="zoom-input">
+              <span class="gap-inline-label">Zoom <strong id="zoom-value">1.0&times;</strong></span>
+              <input id="zoom-input" type="range" min="1" max="4" value="1" step="0.05" aria-label="Zoom" />
+            </label>
+            <label class="slider-control" for="gap-input">
+              <span class="gap-inline-label">Bezel crop <strong id="gap-value">12.5%</strong></span>
+              <input id="gap-input" type="range" min="0" max="25" value="12.5" step="0.5" aria-label="Bezel crop" />
+            </label>
           </div>
           <div id="deck-chassis" class="deck-chassis">
             <div id="deck-grid" class="deck-grid"></div>
@@ -182,7 +153,14 @@
             <div id="key-editor-controls" class="key-editor-controls hidden">
               <div id="key-editor-states" class="key-editor-states hidden"></div>
               <input id="key-icon-input" type="file" accept="image/png,image/webp,image/svg+xml,image/jpeg,image/gif,.png,.webp,.svg,.jpg,.jpeg,.gif" hidden />
-              <button id="key-upload-icon-btn" type="button" class="btn-ghost">Attach icon</button>
+              <button id="key-upload-icon-btn" type="button" class="btn-ghost btn-with-icon">
+                <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="3" width="18" height="18" rx="3" />
+                  <circle cx="8.5" cy="8.5" r="1.5" />
+                  <polyline points="21 15 16 10 5 21" />
+                </svg>
+                Attach icon
+              </button>
               <button id="key-restore-icon-btn" type="button" class="btn-ghost hidden">Restore original</button>
               <button id="key-remove-icon-btn" type="button" class="btn-ghost hidden">Remove icon</button>
             </div>
@@ -202,34 +180,231 @@
             <div id="timeline-playhead" class="timeline-playhead"></div>
           </div>
           <div class="field">
-            <label for="speed-input">Playback speed: <span id="speed-value">1.00</span>×</label>
+            <label for="speed-input">Playback speed: <span id="speed-value">1.00</span>&times;</label>
             <input id="speed-input" type="range" min="0.25" max="4" step="0.05" value="1" />
           </div>
         </div>
 
-        <details class="advanced">
-          <summary>Advanced settings</summary>
-          <div class="advanced-grid advanced-grid-2">
+        <div class="post-file-controls">
+          <div class="step-label step-label-spaced">3. Hardware &amp; mode</div>
+
+          <div class="output-mode-section">
             <div class="field">
-              <label for="fps-input">Frame rate (FPS): <span id="fps-value">30</span></label>
-              <input id="fps-input" type="range" min="5" max="30" value="30" step="5" />
+              <label>Output Mode</label>
+              <div class="segmented" role="group" aria-label="Output Mode">
+                <button type="button" class="seg-btn active" data-output-mode="new">
+                  <svg class="seg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                    <rect x="14" y="3" width="7" height="7" rx="1.5" />
+                    <rect x="3" y="14" width="7" height="7" rx="1.5" />
+                    <path d="M17.5 14v7M14 17.5h7" />
+                  </svg>
+                  <strong>New screensaver</strong>
+                  <span>Create a blank tile profile</span>
+                </button>
+                <button type="button" class="seg-btn" data-output-mode="alter">
+                  <svg class="seg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 20h9" />
+                    <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                  </svg>
+                  <strong>Alter existing profile / backup</strong>
+                  <span>Replace button icons with tiles</span>
+                </button>
+              </div>
             </div>
-            <div class="field">
-              <label for="quality-input">WebP quality: <span id="quality-value">100</span></label>
-              <input id="quality-input" type="range" min="40" max="100" value="100" step="5" />
+
+            <div id="alter-panel" class="alter-panel hidden">
+              <div id="alter-dropzone" class="target-dropzone" tabindex="0" role="button" aria-label="Import Stream Deck profile or backup to alter">
+                <input id="alter-file-input" type="file" accept=".streamDeckProfile,.streamDeckProfilesBackup,.zip" hidden />
+                <span class="drop-title">Drop a <code>.streamDeckProfile</code> or <code>.streamDeckProfilesBackup</code>, or <span class="link-text">browse</span></span>
+                <span class="drop-hint">All existing actions, toggles, settings, and other pages are preserved &mdash; only button icons are replaced with tiles.</span>
+              </div>
+
+              <div id="alter-selectors" class="alter-selectors hidden">
+                <div class="field">
+                  <label for="alter-profile-select">Profile</label>
+                  <select id="alter-profile-select" class="select-input"></select>
+                </div>
+                <div class="field">
+                  <label for="alter-page-select">Page</label>
+                  <select id="alter-page-select" class="select-input"></select>
+                </div>
+              </div>
+
+              <label class="checkbox-row">
+                <input id="alter-overlay-icons" type="checkbox" checked />
+                <span>Keep &amp; overlay existing transparent icons (with drop shadow)</span>
+              </label>
+
+              <div id="alter-status" class="target-status hidden"></div>
             </div>
           </div>
-        </details>
 
-        <div class="actions">
-          <button id="generate-btn" type="button" class="btn-primary" disabled>
-            Generate .streamDeckProfile
-          </button>
+          <div class="controls-grid">
+            <div class="field">
+              <label for="model-select">Stream Deck Model</label>
+              <div class="segmented" role="group" aria-label="Stream Deck Model">
+                <button type="button" class="seg-btn active" data-model="standard">
+                  <!-- Miniature 5x3 grid -->
+                  <svg class="deck-mini-icon" viewBox="0 0 46 28" fill="currentColor" aria-hidden="true">
+                    <rect x="0" y="0" width="6" height="6" rx="1.5" />
+                    <rect x="10" y="0" width="6" height="6" rx="1.5" />
+                    <rect x="20" y="0" width="6" height="6" rx="1.5" />
+                    <rect x="30" y="0" width="6" height="6" rx="1.5" />
+                    <rect x="40" y="0" width="6" height="6" rx="1.5" />
+                    <rect x="0" y="11" width="6" height="6" rx="1.5" />
+                    <rect x="10" y="11" width="6" height="6" rx="1.5" />
+                    <rect x="20" y="11" width="6" height="6" rx="1.5" />
+                    <rect x="30" y="11" width="6" height="6" rx="1.5" />
+                    <rect x="40" y="11" width="6" height="6" rx="1.5" />
+                    <rect x="0" y="22" width="6" height="6" rx="1.5" />
+                    <rect x="10" y="22" width="6" height="6" rx="1.5" />
+                    <rect x="20" y="22" width="6" height="6" rx="1.5" />
+                    <rect x="30" y="22" width="6" height="6" rx="1.5" />
+                    <rect x="40" y="22" width="6" height="6" rx="1.5" />
+                  </svg>
+                  <strong>Standard</strong>
+                  <span>5 &times; 3 (15 keys)</span>
+                </button>
+                <button type="button" class="seg-btn" data-model="xl">
+                  <!-- Miniature 8x4 grid -->
+                  <svg class="deck-mini-icon deck-mini-xl" viewBox="0 0 60 28" fill="currentColor" aria-hidden="true">
+                    <rect x="0" y="0" width="5" height="5" rx="1.2" />
+                    <rect x="7.8" y="0" width="5" height="5" rx="1.2" />
+                    <rect x="15.6" y="0" width="5" height="5" rx="1.2" />
+                    <rect x="23.4" y="0" width="5" height="5" rx="1.2" />
+                    <rect x="31.2" y="0" width="5" height="5" rx="1.2" />
+                    <rect x="39" y="0" width="5" height="5" rx="1.2" />
+                    <rect x="46.8" y="0" width="5" height="5" rx="1.2" />
+                    <rect x="54.6" y="0" width="5" height="5" rx="1.2" />
+                    <rect x="0" y="7.6" width="5" height="5" rx="1.2" />
+                    <rect x="7.8" y="7.6" width="5" height="5" rx="1.2" />
+                    <rect x="15.6" y="7.6" width="5" height="5" rx="1.2" />
+                    <rect x="23.4" y="7.6" width="5" height="5" rx="1.2" />
+                    <rect x="31.2" y="7.6" width="5" height="5" rx="1.2" />
+                    <rect x="39" y="7.6" width="5" height="5" rx="1.2" />
+                    <rect x="46.8" y="7.6" width="5" height="5" rx="1.2" />
+                    <rect x="54.6" y="7.6" width="5" height="5" rx="1.2" />
+                    <rect x="0" y="15.2" width="5" height="5" rx="1.2" />
+                    <rect x="7.8" y="15.2" width="5" height="5" rx="1.2" />
+                    <rect x="15.6" y="15.2" width="5" height="5" rx="1.2" />
+                    <rect x="23.4" y="15.2" width="5" height="5" rx="1.2" />
+                    <rect x="31.2" y="15.2" width="5" height="5" rx="1.2" />
+                    <rect x="39" y="15.2" width="5" height="5" rx="1.2" />
+                    <rect x="46.8" y="15.2" width="5" height="5" rx="1.2" />
+                    <rect x="54.6" y="15.2" width="5" height="5" rx="1.2" />
+                    <rect x="0" y="22.8" width="5" height="5" rx="1.2" />
+                    <rect x="7.8" y="22.8" width="5" height="5" rx="1.2" />
+                    <rect x="15.6" y="22.8" width="5" height="5" rx="1.2" />
+                    <rect x="23.4" y="22.8" width="5" height="5" rx="1.2" />
+                    <rect x="31.2" y="22.8" width="5" height="5" rx="1.2" />
+                    <rect x="39" y="22.8" width="5" height="5" rx="1.2" />
+                    <rect x="46.8" y="22.8" width="5" height="5" rx="1.2" />
+                    <rect x="54.6" y="22.8" width="5" height="5" rx="1.2" />
+                  </svg>
+                  <strong>XL</strong>
+                  <span>8 &times; 4 (32 keys)</span>
+                </button>
+              </div>
+            </div>
+
+            <div id="profile-name-field" class="field">
+              <label for="profile-name">Profile Name</label>
+              <input id="profile-name" type="text" placeholder="My Screensaver" autocomplete="off" />
+            </div>
+          </div>
+
+          <details id="return-section" class="advanced return-section">
+            <summary>Optional: Return to a specific profile</summary>
+            <div class="details-body">
+              <div class="field">
+                <label>When any key is pressed</label>
+                <div class="segmented" role="group" aria-label="Key press behavior">
+                  <button type="button" class="seg-btn active" data-target-mode="next">
+                    <svg class="seg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polyline points="17 1 21 5 17 9" />
+                      <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+                      <polyline points="7 23 3 19 7 15" />
+                      <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+                    </svg>
+                    <strong>Next profile</strong>
+                    <span>Default behavior</span>
+                  </button>
+                  <button type="button" class="seg-btn" data-target-mode="specific">
+                    <svg class="seg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polyline points="9 14 4 9 9 4" />
+                      <path d="M20 20v-7a4 4 0 0 0-4-4H4" />
+                    </svg>
+                    <strong>Return to profile</strong>
+                    <span>Recommended for multiple</span>
+                  </button>
+                </div>
+              </div>
+
+              <div id="next-profile-tip" class="info-box">
+                <svg class="info-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="10" />
+                  <line x1="12" y1="16" x2="12" y2="12" />
+                  <line x1="12" y1="8" x2="12.01" y2="8" />
+                </svg>
+                <span><strong>Tip:</strong> Pressing any key while the screensaver is active switches to the next profile, so place it last in your profile list. Creating multiple screensavers? Choose <strong>Return to profile</strong> above to make every key jump straight back to your main profile.</span>
+              </div>
+
+              <div id="target-profile-panel" class="target-profile-panel hidden">
+                <div id="target-dropzone" class="target-dropzone" tabindex="0" role="button" aria-label="Import Stream Deck profile or backup">
+                  <input id="target-file-input" type="file" accept=".streamDeckProfile,.streamDeckProfilesBackup,.zip" hidden />
+                  <span class="drop-title">Drop any exported <code>.streamDeckProfile</code> or <code>.streamDeckProfilesBackup</code>, or <span class="link-text">browse</span></span>
+                  <span class="drop-hint">No special button needed &mdash; we read the profile ID directly from the archive.</span>
+                </div>
+
+                <div id="target-picker-row" class="field hidden">
+                  <label for="target-profile-select">Choose target profile</label>
+                  <select id="target-profile-select" class="select-input"></select>
+                </div>
+
+                <div id="target-status" class="target-status hidden"></div>
+
+                <details class="manual-uuid-details">
+                  <summary>Enter UUID manually</summary>
+                  <div class="target-manual-grid">
+                    <div class="field">
+                      <label for="target-uuid-input">Target Profile UUID</label>
+                      <input id="target-uuid-input" type="text" placeholder="e.g. c7e6cbd6-e201-4046-8a5d-c8ff2cb01d6e" autocomplete="off" />
+                    </div>
+                    <div class="field field-page">
+                      <label for="target-page-input">Page Index</label>
+                      <input id="target-page-input" type="number" min="0" value="1" />
+                    </div>
+                  </div>
+                </details>
+              </div>
+            </div>
+          </details>
+
+          <details class="advanced">
+            <summary>Advanced settings</summary>
+            <div class="advanced-grid advanced-grid-2">
+              <div class="field">
+                <label for="fps-input">Frame rate (FPS): <span id="fps-value">30</span></label>
+                <input id="fps-input" type="range" min="5" max="30" value="30" step="5" />
+              </div>
+              <div class="field">
+                <label for="quality-input">WebP quality: <span id="quality-value">100</span></label>
+                <input id="quality-input" type="range" min="40" max="100" value="100" step="5" />
+              </div>
+            </div>
+          </details>
+
+          <div class="actions">
+            <button id="generate-btn" type="button" class="btn-primary" disabled>
+              Generate .streamDeckProfile
+            </button>
+          </div>
         </div>
 
         <div id="status-area" class="status-area hidden">
           <div class="status-row">
-            <span id="status-text">Initializing ffmpeg.wasm…</span>
+            <span id="status-text">Initializing ffmpeg.wasm&hellip;</span>
             <span id="status-pct">0%</span>
           </div>
           <div class="progress-track">

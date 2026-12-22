@@ -830,3 +830,213 @@ input[type="range"] {
 .timeline-handle-l { left: 0; border-radius: 6px 0 0 6px; }
 .timeline-handle-r { right: 0; border-radius: 0 6px 6px 0; }
 .timeline-playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 3px rgba(0,0,0,.8); pointer-events: none; }
+
+/* Visual hierarchy & progressive disclosure */
+.step-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 10px;
+}
+
+.step-label-spaced {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+
+.hero-graphic {
+  width: 220px;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto 12px;
+  display: block;
+}
+
+.how-it-works {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin-top: 18px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.how-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.how-step strong {
+  display: block;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.25;
+}
+
+.how-step small {
+  display: block;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.how-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: rgba(108, 140, 255, 0.12);
+  border: 1px solid rgba(108, 140, 255, 0.28);
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.how-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.how-arrow {
+  color: var(--text-muted);
+  opacity: 0.6;
+  font-size: 14px;
+}
+
+@media (max-width: 640px) {
+  .how-it-works {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .how-arrow {
+    display: none;
+  }
+}
+
+/* Hide post-file controls until a file is loaded; hide 3-step strip once loaded */
+.main-card:not(:has(#dropzone.has-file)) .post-file-controls {
+  display: none;
+}
+
+.main-card:has(#dropzone.has-file) .how-it-works {
+  display: none;
+}
+
+/* Inline icons */
+.seg-icon {
+  width: 20px;
+  height: 20px;
+  margin-bottom: 4px;
+  opacity: 0.85;
+}
+
+.seg-btn.active .seg-icon,
+.seg-btn.active .deck-mini-icon {
+  color: var(--accent);
+  opacity: 1;
+}
+
+.deck-mini-icon {
+  width: 38px;
+  height: 22px;
+  margin-bottom: 4px;
+  opacity: 0.65;
+}
+
+.deck-mini-xl {
+  width: 48px;
+}
+
+.btn-with-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ui-icon {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+.info-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.info-icon {
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* Two-row Live Preview toolbar */
+.deck-preview-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.deck-sliders-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.slider-control {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.slider-control .gap-inline-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+@media (max-width: 560px) {
+  .deck-sliders-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+.details-body {
+  margin-top: 12px;
+}
+
+.manual-uuid-details {
+  margin-top: 4px;
+}
+
+.manual-uuid-details summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  user-select: none;
+  margin-bottom: 10px;
+}
+
+.manual-uuid-details .target-manual-grid {
+  margin-top: 8px;
+}
