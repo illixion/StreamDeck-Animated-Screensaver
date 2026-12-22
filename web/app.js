@@ -733,6 +733,7 @@
     win.style.width = `${pct(trimEnd) - pct(trimStart)}%`;
     $("tl-dim-l").style.width = `${pct(trimStart)}%`;
     $("tl-dim-r").style.width = `${100 - pct(trimEnd)}%`;
+    syncLoopMode();
     $("trim-readout").textContent =
       `${trimStart.toFixed(2)}s – ${trimEnd.toFixed(2)}s (${(trimEnd - trimStart).toFixed(2)}s)`;
   }
@@ -827,10 +828,34 @@
   window.addEventListener("resize", () => { if (videoDuration) buildThumbnails(); });
   requestAnimationFrame(updatePlayhead);
 
-  $("speed-select").addEventListener("change", (e) => {
+  $("speed-input").addEventListener("input", (e) => {
     playbackSpeed = Number(e.target.value) || 1;
+    $("speed-value").textContent = playbackSpeed.toFixed(2);
     videoPreview.playbackRate = playbackSpeed;
   });
+
+  // Seamless looping: use the native loop when the whole clip loops, and
+  // otherwise jump back just before the last frame of the range is passed,
+  // using per-frame timestamps instead of coarse animation-frame polling.
+  function syncLoopMode() {
+    videoPreview.loop = !isTrimmed();
+  }
+
+  function watchFrames() {
+    if (!videoPreview.requestVideoFrameCallback) return;
+    const onFrame = (_now, meta) => {
+      if (!isImageFile && videoDuration > 0 && !userPaused && isTrimmed()) {
+        const frame = 1 / 30;
+        if (meta.mediaTime + frame / Math.max(playbackSpeed, 0.01) >= trimEnd - 0.001 ||
+            meta.mediaTime < trimStart - 0.05) {
+          videoPreview.currentTime = trimStart;
+        }
+      }
+      videoPreview.requestVideoFrameCallback(onFrame);
+    };
+    videoPreview.requestVideoFrameCallback(onFrame);
+  }
+  watchFrames();
 
   function isStaticImageFile(file) {
     const ext = getExtension(file.name);
@@ -1222,7 +1247,6 @@
 
   // Always loop like the real device: when playback ends (Safari's WebM
   // never loops on its own), restart at the start of the loop range.
-  videoPreview.loop = false;
   videoPreview.addEventListener("ended", () => {
     if (userPaused) return;
     videoPreview.currentTime = trimStart;

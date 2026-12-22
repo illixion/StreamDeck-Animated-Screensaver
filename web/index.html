@@ -147,13 +147,8 @@
             <div id="timeline-playhead" class="timeline-playhead"></div>
           </div>
           <div class="field">
-            <label for="speed-select">Playback speed</label>
-            <select id="speed-select">
-              <option value="0.25">0.25×</option><option value="0.5">0.5×</option>
-              <option value="0.75">0.75×</option><option value="1" selected>1×</option>
-              <option value="1.25">1.25×</option><option value="1.5">1.5×</option>
-              <option value="2">2×</option><option value="3">3×</option><option value="4">4×</option>
-            </select>
+            <label for="speed-input">Playback speed: <span id="speed-value">1.00</span>×</label>
+            <input id="speed-input" type="range" min="0.25" max="4" step="0.05" value="1" />
           </div>
         </div>
 
