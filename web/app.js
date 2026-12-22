@@ -346,6 +346,20 @@
     }
   }
 
+  async function anyFrameVisible() {
+    const dur = Number.isFinite(videoPreview.duration) ? videoPreview.duration : 0;
+    if (!dur) return false;
+    for (const f of [0.1, 0.25, 0.4, 0.55, 0.7, 0.85]) {
+      await new Promise((res) => {
+        const done = () => setTimeout(res, 80);
+        videoPreview.addEventListener("seeked", done, { once: true });
+        videoPreview.currentTime = dur * f;
+      });
+      if (!frameLooksBlack()) return true;
+    }
+    return false;
+  }
+
   // Re-encode to H.264 MP4 with ffmpeg.wasm so any browser can preview it.
   async function transcodeForPreview(file, token) {
     const ff = await ensureFFmpeg();
@@ -420,8 +434,14 @@
           if (done || token !== previewToken) return;
           done = true;
           videoPreview.pause();
-          if (frameLooksBlack()) return fallbackVideoPreview(file);
-          startPreview();
+          if (!frameLooksBlack()) return startPreview();
+          // Black first frame may just be a fade-in: sample later positions
+          // and only fall back if every sample is black.
+          anyFrameVisible().then((visible) => {
+            if (token !== previewToken) return;
+            if (visible) startPreview();
+            else fallbackVideoPreview(file);
+          });
         };
         videoPreview.muted = true;
         videoPreview.play().catch(() => {});
