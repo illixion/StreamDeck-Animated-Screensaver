@@ -14,16 +14,20 @@ If this isn't desired, you can manually change which preset is used for each key
 
 ## Usage
 
-### Web Version (Static, Browser-Based)
+### Web Portal (Easiest)
 
-The `web/` directory contains a zero-backend static web app powered by [ffmpeg.wasm](https://github.com/ffmpegwasm/ffmpeg.wasm) and [JSZip](https://stuk.github.io/jszip/). It runs 100% client-side in the browser (using the single-threaded core, so no special COOP/COEP headers are needed—you can host `web/` directly on GitHub Pages, Netlify, Cloudflare Pages, or any static file server).
+The easiest way to get started is the hosted web portal at **[https://streamdeck.illixion.com](https://streamdeck.illixion.com)** — no installation or command line required.
 
-To try it locally:
+It runs **100% client-side in your browser** using WebAssembly; your videos and Stream Deck profiles never leave your device and nothing is uploaded to any server.
+
+To run the `web/` portal locally:
 
 ```sh
 python3 -m http.server 8000 --directory web
 # Then open http://localhost:8000
 ```
+
+> Note: `web/` works on any static host (GitHub Pages, Netlify, Cloudflare Pages, etc.). Adding COOP/COEP headers (as in `web/_headers`) enables multi-threaded `ffmpeg.wasm` for faster encoding, and it automatically falls back to the single-threaded core otherwise.
 
 ### Windows (and Linux)
 
@@ -71,6 +75,12 @@ To generate a screensaver for Stream Deck XL, add the `XL` argument at the end o
 ```
 
 The resulting preset file will be saved in the **same folder as the script**, which you can then open using the Elgato Stream Deck software, and assign a "Switch Profile" action to switch to the preset containing the screensaver.
+
+## Acknowledgements
+
+- [ffmpeg.wasm](https://github.com/ffmpegwasm/ffmpeg.wasm) — WebAssembly port of FFmpeg powering client-side video decoding and animated WebP encoding in the web portal.
+- [JSZip](https://stuk.github.io/jszip/) — Client-side ZIP archive reading and generation for `.streamDeckProfile` files.
+- [FFmpeg](https://ffmpeg.org/) & [7-Zip](https://www.7-zip.org/) — Used by the CLI script (`elgatoscreensaver.sh`).
 
 ## Licensing
 
