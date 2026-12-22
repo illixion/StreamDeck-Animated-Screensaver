@@ -17,6 +17,7 @@
   const PROFILE_DIR_ID = "CS3KF237953I337M0QTB32DD3KZ";
   const PAGE_ID = "67074788-6749-4721-8cf6-06bab189ad1d";
   const FFMPEG_CORE_BASE = "https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd";
+  const FFMPEG_CORE_MT_BASE = "https://unpkg.com/@ffmpeg/core-mt@0.12.6/dist/umd";
 
   // DOM references
   const dropzone = document.getElementById("dropzone");
@@ -462,10 +463,16 @@
     const instance = new FFmpeg();
     instance.on("log", ({ message }) => appendLog(message));
 
-    const coreURL = await toBlobURL(`${FFMPEG_CORE_BASE}/ffmpeg-core.js`, "text/javascript");
-    const wasmURL = await toBlobURL(`${FFMPEG_CORE_BASE}/ffmpeg-core.wasm`, "application/wasm");
+    const useMT = Boolean(window.crossOriginIsolated);
+    const base = useMT ? FFMPEG_CORE_MT_BASE : FFMPEG_CORE_BASE;
+    const coreURL = await toBlobURL(`${base}/ffmpeg-core.js`, "text/javascript");
+    const wasmURL = await toBlobURL(`${base}/ffmpeg-core.wasm`, "application/wasm");
+    const loadConfig = { coreURL, wasmURL };
+    if (useMT) {
+      loadConfig.workerURL = await toBlobURL(`${base}/ffmpeg-core.worker.js`, "text/javascript");
+    }
 
-    await instance.load({ coreURL, wasmURL });
+    await instance.load(loadConfig);
     ffmpeg = instance;
     return ffmpeg;
   }
