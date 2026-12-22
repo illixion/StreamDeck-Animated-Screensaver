@@ -112,13 +112,23 @@
           </div>
         </div>
 
+        <div id="deck-preview-section" class="deck-preview-section hidden">
+          <div class="deck-preview-header">
+            <label for="gap-input">Live Stream Deck Preview</label>
+            <div class="deck-preview-controls">
+              <span class="gap-inline-label">Key gap margin: <strong id="gap-value">10%</strong></span>
+              <input id="gap-input" type="range" min="0" max="25" value="10" aria-label="Key gap margin" />
+              <button id="play-pause-btn" type="button" class="btn-ghost">Pause</button>
+            </div>
+          </div>
+          <div class="deck-chassis">
+            <div id="deck-grid" class="deck-grid"></div>
+          </div>
+        </div>
+
         <details class="advanced">
           <summary>Advanced settings</summary>
-          <div class="advanced-grid">
-            <div class="field">
-              <label for="gap-input">Bezel gap margin: <span id="gap-value">10%</span></label>
-              <input id="gap-input" type="range" min="0" max="25" value="10" />
-            </div>
+          <div class="advanced-grid advanced-grid-2">
             <div class="field">
               <label for="fps-input">Frame rate (FPS): <span id="fps-value">30</span></label>
               <input id="fps-input" type="range" min="5" max="30" value="30" step="5" />

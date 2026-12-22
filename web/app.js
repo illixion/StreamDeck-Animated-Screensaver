@@ -42,6 +42,9 @@
   const targetPageInput = document.getElementById("target-page-input");
   const gapInput = document.getElementById("gap-input");
   const gapValue = document.getElementById("gap-value");
+  const deckPreviewSection = document.getElementById("deck-preview-section");
+  const deckGrid = document.getElementById("deck-grid");
+  const playPauseBtn = document.getElementById("play-pause-btn");
   const fpsInput = document.getElementById("fps-input");
   const fpsValue = document.getElementById("fps-value");
   const qualityInput = document.getElementById("quality-input");
@@ -65,6 +68,8 @@
   let selectedModel = "standard";
   let targetMode = "next";
   let discoveredProfiles = [];
+  let deckKeyCanvases = [];
+  let previewRafId = null;
   let ffmpeg = null;
   let isBusy = false;
   let generatedBlob = null;
@@ -159,6 +164,53 @@
     }
   }
 
+  function rebuildDeckPreviewGrid() {
+    const { cols, rows } = MODELS[selectedModel];
+    deckGrid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+    deckGrid.innerHTML = "";
+    deckKeyCanvases = [];
+
+    for (let j = 0; j < rows; j++) {
+      for (let i = 0; i < cols; i++) {
+        const keyEl = document.createElement("div");
+        keyEl.className = "deck-key";
+        const canvas = document.createElement("canvas");
+        canvas.width = 144;
+        canvas.height = 144;
+        keyEl.appendChild(canvas);
+        deckGrid.appendChild(keyEl);
+        deckKeyCanvases.push({ i, j, canvas, ctx: canvas.getContext("2d") });
+      }
+    }
+  }
+
+  function renderDeckPreviewFrame() {
+    if (!videoWidth || !videoHeight || videoPreview.readyState < 2) return;
+    const { cols, rows } = MODELS[selectedModel];
+    const gapFraction = Number(gapInput.value) / 100;
+    const cellWidth = Math.floor(videoWidth / cols);
+    const cellHeight = Math.floor(videoHeight / rows);
+    const skipWidth = Math.floor(cellWidth * gapFraction);
+    const skipHeight = Math.floor(cellHeight * gapFraction);
+    const cropWidth = Math.max(2, cellWidth - 2 * skipWidth);
+    const cropHeight = Math.max(2, cellHeight - 2 * skipHeight);
+
+    for (const { i, j, canvas, ctx } of deckKeyCanvases) {
+      const sx = i * cellWidth + skipWidth;
+      const sy = j * cellHeight + skipHeight;
+      ctx.drawImage(videoPreview, sx, sy, cropWidth, cropHeight, 0, 0, canvas.width, canvas.height);
+    }
+  }
+
+  function startDeckPreviewLoop() {
+    if (previewRafId !== null) cancelAnimationFrame(previewRafId);
+    const tick = () => {
+      renderDeckPreviewFrame();
+      previewRafId = requestAnimationFrame(tick);
+    };
+    previewRafId = requestAnimationFrame(tick);
+  }
+
   function stripExtension(name) {
     const idx = name.lastIndexOf(".");
     return idx > 0 ? name.slice(0, idx) : name;
@@ -202,8 +254,12 @@
       }
       fileDimsEl.textContent = `${videoWidth} × ${videoHeight} px`;
       generateBtn.disabled = false;
+      deckPreviewSection.classList.remove("hidden");
+      rebuildDeckPreviewGrid();
       videoPreview.play().catch(() => {});
+      playPauseBtn.textContent = "Pause";
       requestAnimationFrame(drawGridOverlay);
+      startDeckPreviewLoop();
     };
 
     videoPreview.onerror = () => {
@@ -581,6 +637,10 @@
       btn.classList.add("active");
       selectedModel = btn.dataset.model;
       drawGridOverlay();
+      if (videoWidth && videoHeight) {
+        rebuildDeckPreviewGrid();
+        renderDeckPreviewFrame();
+      }
     });
   });
 
@@ -643,6 +703,17 @@
   gapInput.addEventListener("input", () => {
     gapValue.textContent = `${gapInput.value}%`;
     drawGridOverlay();
+    renderDeckPreviewFrame();
+  });
+
+  playPauseBtn.addEventListener("click", () => {
+    if (videoPreview.paused) {
+      videoPreview.play().catch(() => {});
+      playPauseBtn.textContent = "Pause";
+    } else {
+      videoPreview.pause();
+      playPauseBtn.textContent = "Play";
+    }
   });
 
   fpsInput.addEventListener("input", () => {
