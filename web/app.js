@@ -172,11 +172,12 @@
 
   function updateDeckGridGap() {
     const { cols } = MODELS[selectedModel];
-    const g = Math.min(0.45, Math.max(0, Number(gapInput.value) / 100));
-    const gapRatio = (2 * g) / (1 - 2 * g);
+    // Physical Stream Deck key spacing is fixed hardware (12.5% per side = 25% bezel gap).
+    // Adjusting the crop margin slider changes only the image crop, never the hardware layout.
+    const physicalGapPerSide = 0.125;
+    const gapRatio = (2 * physicalGapPerSide) / (1 - 2 * physicalGapPerSide);
     const totalUnits = cols + (cols - 1) * gapRatio;
     const gapPct = totalUnits > 0 ? (gapRatio / totalUnits) * 100 : 0;
-    // Set both column-gap and row-gap via a single computed pixel value based on container width
     const gridWidth = deckGrid.clientWidth || 660;
     const gapPx = (gapPct / 100) * gridWidth;
     deckGrid.style.columnGap = `${gapPx}px`;
@@ -772,7 +773,6 @@
   gapInput.addEventListener("input", () => {
     gapValue.textContent = `${gapInput.value}%`;
     drawGridOverlay();
-    updateDeckGridGap();
     renderDeckPreviewFrame();
   });
 
