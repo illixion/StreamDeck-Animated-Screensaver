@@ -754,11 +754,17 @@
     vid.muted = true;
     vid.preload = "auto";
     vid.playsInline = true;
+    // Safari only decodes frames for elements that are in the DOM, so attach
+    // it (invisibly) and nudge it with a play/pause before seeking.
+    vid.style.cssText = "position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none";
+    document.body.appendChild(vid);
     vid.src = videoPreview.currentSrc || videoPreview.src;
     await new Promise((res) => {
       vid.onloadeddata = res;
       vid.onerror = res;
     });
+    try { await vid.play(); } catch (e) {}
+    vid.pause();
     for (let k = 0; k < count && token === thumbToken; k++) {
       const c = document.createElement("canvas");
       c.width = 96;
@@ -766,13 +772,14 @@
       c.className = "timeline-thumb";
       strip.appendChild(c);
       await new Promise((res) => {
-        vid.onseeked = res;
+        vid.onseeked = () => setTimeout(res, 60);
         vid.currentTime = ((k + 0.5) / count) * videoDuration;
       });
       try { c.getContext("2d").drawImage(vid, 0, 0, c.width, c.height); } catch (e) {}
     }
     vid.removeAttribute("src");
     vid.load();
+    vid.remove();
   }
 
   function initTrim() {
