@@ -351,6 +351,35 @@
     return name.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").trim() || "screensaver";
   }
 
+  const VIDEO_MIME_BY_EXT = {
+    mp4: "video/mp4",
+    m4v: "video/mp4",
+    webm: "video/webm",
+    mov: "video/quicktime",
+    ogv: "video/ogg",
+    ogg: "video/ogg",
+    mkv: "video/x-matroska",
+    avi: "video/x-msvideo",
+  };
+
+  function getEffectiveMimeType(file) {
+    if (file.type) return file.type;
+    const ext = getExtension(file.name);
+    return VIDEO_MIME_BY_EXT[ext] || "";
+  }
+
+  function createTypedObjectUrl(file) {
+    if (file.type) return URL.createObjectURL(file);
+    const inferred = getEffectiveMimeType(file);
+    if (inferred) return URL.createObjectURL(new Blob([file], { type: inferred }));
+    return URL.createObjectURL(file);
+  }
+
+  function isStreamDeckArchiveFile(file) {
+    const ext = getRawExtension(file.name).toLowerCase();
+    return ext === "streamdeckprofile" || ext === "streamdeckprofilesbackup";
+  }
+
   function isImageUpload(file) {
     if (file.type && file.type.startsWith("image/")) return true;
     const ext = getExtension(file.name);
@@ -360,7 +389,7 @@
   // ---- Video preview loading, with ffmpeg.wasm fallback -------------------
 
   function browserMayPlay(file) {
-    const type = file.type || "";
+    const type = getEffectiveMimeType(file);
     if (type && !videoPreview.canPlayType(type)) return false;
     return true;
   }
@@ -419,6 +448,18 @@
     return lines.length ? lines[lines.length - 1] : "";
   }
 
+  function resetFFmpegIfAborted(detail) {
+    if (!ffmpeg) return;
+    if (!detail || /aborted|out of memory|unreachable/i.test(detail)) {
+      try {
+        if (typeof ffmpeg.terminate === "function") ffmpeg.terminate();
+      } catch {
+        // Ignore terminate errors
+      }
+      ffmpeg = null;
+    }
+  }
+
   // Re-encode to H.264 MP4 with ffmpeg.wasm so any browser can preview it.
   async function transcodeForPreview(file, token) {
     const ff = await ensureFFmpeg();
@@ -438,11 +479,15 @@
       ]);
       if (rc !== 0) {
         const detail = lastLogLine();
+        resetFFmpegIfAborted(detail);
         throw new Error(`ffmpeg preview transcode exited with code ${rc}${detail ? `: ${detail}` : ""}`);
       }
       const data = await ff.readFile(outName);
       if (token !== previewToken) return null;
       return URL.createObjectURL(new Blob([data], { type: "video/mp4" }));
+    } catch (err) {
+      resetFFmpegIfAborted(err && err.message ? err.message : "");
+      throw err;
     } finally {
       ff.off("progress", onProgress);
       await ff.deleteFile(inName).catch(() => {});
@@ -582,6 +627,16 @@
 
   function handleFile(file) {
     if (!file) return;
+    if (isStreamDeckArchiveFile(file)) {
+      if (outputMode === "alter") {
+        handleAlterArchive(file);
+      } else {
+        showError(
+          `"${file.name}" is a Stream Deck archive. Switch Output Mode to "Alter existing profile / backup" to edit it, or drop a video/image here.`
+        );
+      }
+      return;
+    }
     clearError();
     resultCard.classList.add("hidden");
     generateBtn.classList.remove("is-secondary");
@@ -591,7 +646,7 @@
     trimSection.classList.add("hidden");
 
     if (videoObjectUrl) URL.revokeObjectURL(videoObjectUrl);
-    videoObjectUrl = URL.createObjectURL(file);
+    videoObjectUrl = createTypedObjectUrl(file);
 
     fileNameEl.textContent = file.name;
     fileDimsEl.textContent = "Loading metadata…";
@@ -1383,6 +1438,7 @@
         ]);
         if (rc !== 0) {
           const detail = lastLogLine();
+          resetFFmpegIfAborted(detail);
           throw new Error(
             `ffmpeg failed on key (${i},${j}) with exit code ${rc}${detail ? `: ${detail}` : ""}`
           );
@@ -1604,6 +1660,7 @@
   alterFileInput.addEventListener("change", () => {
     if (alterFileInput.files && alterFileInput.files[0]) {
       handleAlterArchive(alterFileInput.files[0]);
+      alterFileInput.value = "";
     }
   });
   ["dragenter", "dragover"].forEach((evt) => {
