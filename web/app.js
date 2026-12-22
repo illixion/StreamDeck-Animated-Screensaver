@@ -222,7 +222,16 @@
     for (const { i, j, canvas, ctx } of deckKeyCanvases) {
       const sx = i * cellWidth + skipWidth;
       const sy = j * cellHeight + skipHeight;
-      ctx.drawImage(sourceEl, sx, sy, cropWidth, cropHeight, 0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Preserve aspect ratio (matching ffmpeg scale=144:-1) centered on the square key
+      const scale = Math.min(canvas.width / cropWidth, canvas.height / cropHeight);
+      const dw = cropWidth * scale;
+      const dh = cropHeight * scale;
+      const dx = (canvas.width - dw) / 2;
+      const dy = (canvas.height - dh) / 2;
+      ctx.drawImage(sourceEl, sx, sy, cropWidth, cropHeight, dx, dy, dw, dh);
     }
   }
 
