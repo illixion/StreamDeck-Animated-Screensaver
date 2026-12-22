@@ -39,6 +39,7 @@
   const alterSelectors = document.getElementById("alter-selectors");
   const alterProfileSelect = document.getElementById("alter-profile-select");
   const alterPageSelect = document.getElementById("alter-page-select");
+  const alterOverlayIconsCheckbox = document.getElementById("alter-overlay-icons");
   const alterStatus = document.getElementById("alter-status");
   const controlsGrid = document.querySelector(".controls-grid");
   const profileNameField = document.getElementById("profile-name-field");
@@ -97,6 +98,8 @@
   let alterProfiles = [];
   let selectedAlterProfile = null;
   let selectedAlterPage = null;
+  let alterOverlayMap = new Map();
+  let alterOverlayUrls = [];
   let targetMode = "next";
   let discoveredProfiles = [];
   let deckKeyCanvases = [];
@@ -313,6 +316,19 @@
       // In "fill" mode, the viewport already matches the deck aspect ratio so every cell is square.
       // In "stretch" mode, intentionally fill the full square key.
       ctx.drawImage(sourceEl, sx, sy, cropWidth, cropHeight, 0, 0, canvas.width, canvas.height);
+
+      if (outputMode === "alter" && alterOverlayIconsCheckbox && alterOverlayIconsCheckbox.checked) {
+        const overlayEntry = alterOverlayMap.get(`${i},${j}`);
+        if (overlayEntry && overlayEntry.previewImg) {
+          ctx.save();
+          ctx.shadowColor = "rgba(0, 0, 0, 0.85)";
+          ctx.shadowBlur = 10;
+          ctx.shadowOffsetX = 0;
+          ctx.shadowOffsetY = 2;
+          ctx.drawImage(overlayEntry.previewImg, 0, 0, canvas.width, canvas.height);
+          ctx.restore();
+        }
+      }
     }
   }
 
@@ -1047,7 +1063,7 @@
     return isImageUpload(file);
   }
 
-  function renderCanvasToWebpBlob(sourceEl, sx, sy, sw, sh, quality) {
+  function renderCanvasToWebpBlob(sourceEl, sx, sy, sw, sh, quality, overlayImg = null) {
     return new Promise((resolve, reject) => {
       const targetW = 144;
       const targetH = fitMode === "stretch" ? 144 : Math.max(1, Math.round((sh / sw) * targetW));
@@ -1056,6 +1072,9 @@
       canvas.height = targetH;
       const ctx = canvas.getContext("2d");
       ctx.drawImage(sourceEl, sx, sy, sw, sh, 0, 0, targetW, targetH);
+      if (overlayImg) {
+        ctx.drawImage(overlayImg, 0, 0, targetW, targetH);
+      }
       canvas.toBlob(
         (blob) => {
           if (blob) resolve(blob);
@@ -1189,6 +1208,121 @@
       syncDeckKeyStates();
       updateGenerateButtonState();
     }
+    loadOverlaysForSelectedPage();
+  }
+
+  function clearAlterOverlays() {
+    for (const url of alterOverlayUrls) {
+      URL.revokeObjectURL(url);
+    }
+    alterOverlayUrls = [];
+    alterOverlayMap = new Map();
+  }
+
+  function loadImageFromBlob(blob) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(blob);
+      const img = new Image();
+      img.onload = () => resolve({ img, url });
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error("Could not decode icon image."));
+      };
+      img.src = url;
+    });
+  }
+
+  function findZipEntryCaseInsensitive(zip, targetPath) {
+    if (zip.files[targetPath]) return zip.files[targetPath];
+    const lower = targetPath.toLowerCase();
+    for (const key of Object.keys(zip.files)) {
+      if (key.toLowerCase() === lower && !zip.files[key].dir) return zip.files[key];
+    }
+    return null;
+  }
+
+  async function prepareOverlayIcon(zip, pageDir, relPath) {
+    if (!relPath) return null;
+    const entry = findZipEntryCaseInsensitive(zip, `${pageDir}/${relPath}`);
+    if (!entry) return null;
+    try {
+      const bytes = await entry.async("uint8array");
+      const { img, url } = await loadImageFromBlob(new Blob([bytes]));
+      alterOverlayUrls.push(url);
+
+      const probe = document.createElement("canvas");
+      probe.width = 72;
+      probe.height = 72;
+      const pCtx = probe.getContext("2d", { willReadFrequently: true });
+      pCtx.drawImage(img, 0, 0, 72, 72);
+      const data = pCtx.getImageData(0, 0, 72, 72).data;
+      let hasTransparency = false;
+      for (let idx = 3; idx < data.length; idx += 4) {
+        if (data[idx] < 250) {
+          hasTransparency = true;
+          break;
+        }
+      }
+      if (!hasTransparency) return null;
+
+      const outCanvas = document.createElement("canvas");
+      outCanvas.width = 144;
+      outCanvas.height = 144;
+      const oCtx = outCanvas.getContext("2d");
+      oCtx.shadowColor = "rgba(0, 0, 0, 0.85)";
+      oCtx.shadowBlur = 10;
+      oCtx.shadowOffsetX = 0;
+      oCtx.shadowOffsetY = 2;
+      oCtx.drawImage(img, 0, 0, 144, 144);
+
+      const pngBlob = await new Promise((res) => outCanvas.toBlob(res, "image/png"));
+      if (!pngBlob) return null;
+      const pngBytes = new Uint8Array(await pngBlob.arrayBuffer());
+      return { img, pngBytes };
+    } catch {
+      return null;
+    }
+  }
+
+  async function loadOverlaysForSelectedPage() {
+    clearAlterOverlays();
+    if (!alterArchiveFile || !selectedAlterPage) return;
+    const pageSnapshot = selectedAlterPage;
+    try {
+      const zip = await JSZip.loadAsync(alterArchiveFile);
+      const cache = new Map();
+      const nextMap = new Map();
+
+      for (const k of pageSnapshot.occupiedKeys) {
+        const stateOverlays = [];
+        for (const relPath of k.stateImages) {
+          if (!relPath) {
+            stateOverlays.push(null);
+            continue;
+          }
+          if (!cache.has(relPath)) {
+            cache.set(relPath, await prepareOverlayIcon(zip, pageSnapshot.dir, relPath));
+          }
+          stateOverlays.push(cache.get(relPath));
+        }
+        const activeIdx =
+          k.activeState >= 0 && k.activeState < stateOverlays.length ? k.activeState : 0;
+        const previewEntry = stateOverlays[activeIdx] || stateOverlays.find(Boolean) || null;
+        if (previewEntry || stateOverlays.some(Boolean)) {
+          nextMap.set(`${k.col},${k.row}`, {
+            previewImg: previewEntry ? previewEntry.img : null,
+            stateOverlays,
+          });
+        }
+      }
+
+      if (selectedAlterPage === pageSnapshot) {
+        alterOverlayMap = nextMap;
+        renderDeckPreviewFrame();
+      }
+    } catch {
+      // Ignore preview overlay errors
+    }
   }
 
   async function handleAlterArchive(file) {
@@ -1290,6 +1424,10 @@
                 row: Number(coordMatch[2]),
                 name: action.Name || action.UUID || "Button",
                 stateCount: Array.isArray(action.States) ? action.States.length : 0,
+                activeState: Number.isInteger(action.State) ? action.State : 0,
+                stateImages: Array.isArray(action.States)
+                  ? action.States.map((s) => (s && typeof s.Image === "string" ? s.Image : null))
+                  : [],
               });
             }
             occupiedKeys.sort((a, b) => a.row - b.row || a.col - b.col);
@@ -1362,7 +1500,7 @@
     return refs;
   }
 
-  async function encodeTilesForCoords(coords, imagesDir, zip) {
+  async function encodeTilesForCoords(tasks, imagesDir, zip) {
     const { cols, rows } = MODELS[selectedModel];
     const gapFraction = Number(gapInput.value) / 100;
     const fps = Number(fpsInput.value);
@@ -1376,19 +1514,25 @@
     const cropWidth = Math.max(2, cellWidth - 2 * skipWidth);
     const cropHeight = Math.max(2, cellHeight - 2 * skipHeight);
 
-    const totalKeys = coords.length;
+    const totalKeys = tasks.length;
     const ext = getExtension(selectedFile.name);
     const inputName = `input.${ext}`;
 
     if (isStaticImageFile(selectedFile)) {
       let completed = 0;
-      for (const { i, j } of coords) {
+      for (const { i, j, outputName, overlayPngBytes } of tasks) {
         const x = Math.round(viewX + i * cellWidth + skipWidth);
         const y = Math.round(viewY + j * cellHeight + skipHeight);
-        const outputName = `segment_${i}_${j}.webp`;
 
         const pct = 5 + (completed / totalKeys) * 88;
         setStatus(`Rendering key ${completed + 1} of ${totalKeys} (${i},${j})…`, pct);
+
+        let overlayImg = null;
+        if (overlayPngBytes) {
+          const loaded = await loadImageFromBlob(new Blob([overlayPngBytes], { type: "image/png" }));
+          overlayImg = loaded.img;
+          tileObjectUrls.push(loaded.url);
+        }
 
         const blob = await renderCanvasToWebpBlob(
           imagePreview,
@@ -1396,7 +1540,8 @@
           y,
           cropWidth,
           cropHeight,
-          quality
+          quality,
+          overlayImg
         );
         zip.file(`${imagesDir}/${outputName}`, blob);
         tileObjectUrls.push(URL.createObjectURL(blob));
@@ -1413,29 +1558,57 @@
 
     try {
       let completed = 0;
-      for (const { i, j } of coords) {
+      const speedFilter = playbackSpeed !== 1 ? `,setpts=PTS/${playbackSpeed}` : "";
+      for (const { i, j, outputName, overlayPngBytes } of tasks) {
         const x = Math.round(viewX + i * cellWidth + skipWidth);
         const y = Math.round(viewY + j * cellHeight + skipHeight);
-        const outputName = `segment_${i}_${j}.webp`;
 
         const pct = 8 + (completed / totalKeys) * 86;
         setStatus(`Encoding key ${completed + 1} of ${totalKeys} (${i},${j})…`, pct);
 
-        const rc = await ff.exec([
-          ...(isTrimmed()
-            ? ["-ss", trimStart.toFixed(3), "-t", (trimEnd - trimStart).toFixed(3)]
-            : []),
-          "-i",
-          inputName,
-          "-vf",
-          `crop=${cropWidth}:${cropHeight}:${x}:${y},scale=144:-1:flags=lanczos${playbackSpeed !== 1 ? `,setpts=PTS/${playbackSpeed}` : ""},fps=fps=${fps}`,
-          "-q:v",
-          String(quality),
-          "-loop",
-          "0",
-          "-y",
-          outputName,
-        ]);
+        const trimArgs = isTrimmed()
+          ? ["-ss", trimStart.toFixed(3), "-t", (trimEnd - trimStart).toFixed(3)]
+          : [];
+        const baseFilter = `crop=${cropWidth}:${cropHeight}:${x}:${y},scale=144:-1:flags=lanczos${speedFilter},fps=fps=${fps}`;
+        const overlayName = overlayPngBytes ? "overlay_tmp.png" : null;
+        if (overlayName) {
+          await ff.writeFile(overlayName, overlayPngBytes);
+        }
+
+        const ffArgs = overlayName
+          ? [
+              ...trimArgs,
+              "-i",
+              inputName,
+              "-i",
+              overlayName,
+              "-filter_complex",
+              `[0:v]${baseFilter}[bg];[bg][1:v]overlay=(W-w)/2:(H-h)/2:format=auto`,
+              "-q:v",
+              String(quality),
+              "-loop",
+              "0",
+              "-y",
+              outputName,
+            ]
+          : [
+              ...trimArgs,
+              "-i",
+              inputName,
+              "-vf",
+              baseFilter,
+              "-q:v",
+              String(quality),
+              "-loop",
+              "0",
+              "-y",
+              outputName,
+            ];
+
+        const rc = await ff.exec(ffArgs);
+        if (overlayName) {
+          await ff.deleteFile(overlayName).catch(() => {});
+        }
         if (rc !== 0) {
           const detail = lastLogLine();
           resetFFmpegIfAborted(detail);
@@ -1490,25 +1663,63 @@
           throw new Error("No Keypad buttons found on the selected page within the current grid.");
         }
 
-        const imagesDir = `${page.dir}/Images`;
-        await encodeTilesForCoords(coords, imagesDir, zip);
+        const keepOverlays = Boolean(alterOverlayIconsCheckbox && alterOverlayIconsCheckbox.checked);
+        const tasks = [];
+        const stateImageAssignments = [];
 
-        const removedCandidates = new Set();
         for (const { i, j } of coords) {
           const action = actions[`${i},${j}`];
           if (!action) continue;
-          const tileRelPath = `Images/segment_${i}_${j}.webp`;
-          if (Array.isArray(action.States) && action.States.length > 0) {
-            for (const state of action.States) {
-              if (!state || typeof state !== "object") continue;
-              if (typeof state.Image === "string" && state.Image && state.Image !== tileRelPath) {
-                removedCandidates.add(state.Image);
-              }
-              state.Image = tileRelPath;
-            }
-          } else {
-            action.States = [{ Image: tileRelPath }];
+          const overlayInfo = keepOverlays ? alterOverlayMap.get(`${i},${j}`) : null;
+          const states = Array.isArray(action.States) && action.States.length > 0 ? action.States : null;
+
+          if (!states) {
+            const outputName = `segment_${i}_${j}.webp`;
+            tasks.push({ i, j, outputName, overlayPngBytes: null });
+            stateImageAssignments.push({ action, stateIndex: -1, relPath: `Images/${outputName}` });
+            continue;
           }
+
+          // Deduplicate identical overlays across states of the same key
+          const seenForKey = new Map();
+          for (let sIdx = 0; sIdx < states.length; sIdx++) {
+            const state = states[sIdx];
+            if (!state || typeof state !== "object") continue;
+            const stateOverlay =
+              overlayInfo && overlayInfo.stateOverlays && overlayInfo.stateOverlays[sIdx]
+                ? overlayInfo.stateOverlays[sIdx]
+                : null;
+            const dedupeKey = stateOverlay && state.Image ? state.Image : "__plain__";
+            let outputName = seenForKey.get(dedupeKey);
+            if (!outputName) {
+              const suffix = seenForKey.size === 0 ? "" : `_s${sIdx}`;
+              outputName = `segment_${i}_${j}${suffix}.webp`;
+              seenForKey.set(dedupeKey, outputName);
+              tasks.push({
+                i,
+                j,
+                outputName,
+                overlayPngBytes: stateOverlay ? stateOverlay.pngBytes : null,
+              });
+            }
+            stateImageAssignments.push({ action, stateIndex: sIdx, relPath: `Images/${outputName}` });
+          }
+        }
+
+        const imagesDir = `${page.dir}/Images`;
+        await encodeTilesForCoords(tasks, imagesDir, zip);
+
+        const removedCandidates = new Set();
+        for (const { action, stateIndex, relPath } of stateImageAssignments) {
+          if (stateIndex < 0) {
+            action.States = [{ Image: relPath }];
+            continue;
+          }
+          const state = action.States[stateIndex];
+          if (typeof state.Image === "string" && state.Image && state.Image !== relPath) {
+            removedCandidates.add(state.Image);
+          }
+          state.Image = relPath;
         }
 
         const stillReferenced = collectReferencedImagesInPageManifest(pageManifest);
@@ -1547,13 +1758,13 @@
           buildPageManifest(cols, rows, targetProfileUUID, targetPageIndex)
         );
 
-        const coords = [];
+        const tasks = [];
         for (let i = 0; i < cols; i++) {
           for (let j = 0; j < rows; j++) {
-            coords.push({ i, j });
+            tasks.push({ i, j, outputName: `segment_${i}_${j}.webp`, overlayPngBytes: null });
           }
         }
-        await encodeTilesForCoords(coords, imagesDir, zip);
+        await encodeTilesForCoords(tasks, imagesDir, zip);
         outFileName = `${profileName}.streamDeckProfile`;
       }
 
@@ -1693,8 +1904,15 @@
       updateAlterStatus();
       syncDeckKeyStates();
       updateGenerateButtonState();
+      loadOverlaysForSelectedPage();
     }
   });
+
+  if (alterOverlayIconsCheckbox) {
+    alterOverlayIconsCheckbox.addEventListener("change", () => {
+      renderDeckPreviewFrame();
+    });
+  }
 
   modelButtons.forEach((btn) => {
     btn.addEventListener("click", () => {
