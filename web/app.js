@@ -1,0 +1,473 @@
+(() => {
+  const MODELS = {
+    standard: {
+      cols: 5,
+      rows: 3,
+      templateId: "91EBCF7F-C727-43EF-BE2F-58EE5B617867",
+      label: "Standard (5×3)",
+    },
+    xl: {
+      cols: 8,
+      rows: 4,
+      templateId: "91EBCF7F-C727-43EF-BE2F-58EE5B617868",
+      label: "XL (8×4)",
+    },
+  };
+
+  const PROFILE_DIR_ID = "CS3KF237953I337M0QTB32DD3KZ";
+  const PAGE_ID = "67074788-6749-4721-8cf6-06bab189ad1d";
+  const FFMPEG_CORE_BASE = "https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd";
+
+  // DOM references
+  const dropzone = document.getElementById("dropzone");
+  const fileInput = document.getElementById("file-input");
+  const dropzonePrompt = document.getElementById("dropzone-prompt");
+  const previewWrapper = document.getElementById("preview-wrapper");
+  const videoPreview = document.getElementById("video-preview");
+  const gridOverlay = document.getElementById("grid-overlay");
+  const fileNameEl = document.getElementById("file-name");
+  const fileDimsEl = document.getElementById("file-dims");
+  const changeFileBtn = document.getElementById("change-file-btn");
+  const profileNameInput = document.getElementById("profile-name");
+  const modelButtons = document.querySelectorAll(".seg-btn");
+  const gapInput = document.getElementById("gap-input");
+  const gapValue = document.getElementById("gap-value");
+  const fpsInput = document.getElementById("fps-input");
+  const fpsValue = document.getElementById("fps-value");
+  const qualityInput = document.getElementById("quality-input");
+  const qualityValue = document.getElementById("quality-value");
+  const generateBtn = document.getElementById("generate-btn");
+  const statusArea = document.getElementById("status-area");
+  const statusText = document.getElementById("status-text");
+  const statusPct = document.getElementById("status-pct");
+  const progressBar = document.getElementById("progress-bar");
+  const ffmpegLog = document.getElementById("ffmpeg-log");
+  const errorBox = document.getElementById("error-box");
+  const resultCard = document.getElementById("result-card");
+  const tileGrid = document.getElementById("tile-grid");
+  const downloadBtn = document.getElementById("download-btn");
+
+  let selectedFile = null;
+  let videoWidth = 0;
+  let videoHeight = 0;
+  let videoObjectUrl = null;
+  let selectedModel = "standard";
+  let ffmpeg = null;
+  let isBusy = false;
+  let generatedBlob = null;
+  let generatedFileName = "screensaver.streamDeckProfile";
+  let tileObjectUrls = [];
+
+  function uuid() {
+    if (crypto.randomUUID) return crypto.randomUUID();
+    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+      const r = (Math.random() * 16) | 0;
+      return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
+    });
+  }
+
+  function showError(message) {
+    errorBox.textContent = message;
+    errorBox.classList.remove("hidden");
+  }
+
+  function clearError() {
+    errorBox.classList.add("hidden");
+    errorBox.textContent = "";
+  }
+
+  function setStatus(text, pct) {
+    statusArea.classList.remove("hidden");
+    statusText.textContent = text;
+    const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+    statusPct.textContent = `${clamped}%`;
+    progressBar.style.width = `${clamped}%`;
+  }
+
+  function appendLog(line) {
+    ffmpegLog.textContent += `${line}\n`;
+    ffmpegLog.scrollTop = ffmpegLog.scrollHeight;
+  }
+
+  function clearTileUrls() {
+    for (const url of tileObjectUrls) {
+      URL.revokeObjectURL(url);
+    }
+    tileObjectUrls = [];
+  }
+
+  function drawGridOverlay() {
+    if (!videoWidth || !videoHeight) return;
+    const rect = videoPreview.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.max(1, Math.round(rect.width * dpr));
+    const h = Math.max(1, Math.round(rect.height * dpr));
+    if (gridOverlay.width !== w || gridOverlay.height !== h) {
+      gridOverlay.width = w;
+      gridOverlay.height = h;
+    }
+
+    const ctx = gridOverlay.getContext("2d");
+    ctx.clearRect(0, 0, w, h);
+
+    const { cols, rows } = MODELS[selectedModel];
+    const gapFraction = Number(gapInput.value) / 100;
+    const cellW = w / cols;
+    const cellH = h / rows;
+    const skipW = cellW * gapFraction;
+    const skipH = cellH * gapFraction;
+
+    // Darken bezel margins outside each cropped key area
+    ctx.fillStyle = "rgba(12, 14, 20, 0.55)";
+    ctx.beginPath();
+    ctx.rect(0, 0, w, h);
+    for (let i = 0; i < cols; i++) {
+      for (let j = 0; j < rows; j++) {
+        const x = i * cellW + skipW;
+        const y = j * cellH + skipH;
+        const cw = cellW - 2 * skipW;
+        const ch = cellH - 2 * skipH;
+        ctx.rect(x, y, cw, ch);
+      }
+    }
+    ctx.fill("evenodd");
+
+    // Outline each key crop box
+    ctx.strokeStyle = "rgba(108, 140, 255, 0.9)";
+    ctx.lineWidth = Math.max(1, 1.5 * dpr);
+    for (let i = 0; i < cols; i++) {
+      for (let j = 0; j < rows; j++) {
+        const x = i * cellW + skipW;
+        const y = j * cellH + skipH;
+        const cw = cellW - 2 * skipW;
+        const ch = cellH - 2 * skipH;
+        ctx.strokeRect(x, y, cw, ch);
+      }
+    }
+  }
+
+  function stripExtension(name) {
+    const idx = name.lastIndexOf(".");
+    return idx > 0 ? name.slice(0, idx) : name;
+  }
+
+  function getExtension(name) {
+    const idx = name.lastIndexOf(".");
+    return idx > 0 ? name.slice(idx + 1).toLowerCase() : "mp4";
+  }
+
+  function sanitizeFilename(name) {
+    return name.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").trim() || "screensaver";
+  }
+
+  function handleFile(file) {
+    if (!file) return;
+    clearError();
+    resultCard.classList.add("hidden");
+    selectedFile = file;
+
+    if (videoObjectUrl) URL.revokeObjectURL(videoObjectUrl);
+    videoObjectUrl = URL.createObjectURL(file);
+    videoPreview.src = videoObjectUrl;
+
+    fileNameEl.textContent = file.name;
+    fileDimsEl.textContent = "Loading metadata…";
+    profileNameInput.value = stripExtension(file.name);
+
+    dropzonePrompt.classList.add("hidden");
+    previewWrapper.classList.remove("hidden");
+    dropzone.classList.add("has-file");
+    generateBtn.disabled = true;
+
+    videoPreview.onloadedmetadata = () => {
+      videoWidth = videoPreview.videoWidth;
+      videoHeight = videoPreview.videoHeight;
+      if (!videoWidth || !videoHeight) {
+        fileDimsEl.textContent = "Could not read video dimensions";
+        showError("This file does not appear to be a readable video in your browser.");
+        return;
+      }
+      fileDimsEl.textContent = `${videoWidth} × ${videoHeight} px`;
+      generateBtn.disabled = false;
+      videoPreview.play().catch(() => {});
+      requestAnimationFrame(drawGridOverlay);
+    };
+
+    videoPreview.onerror = () => {
+      fileDimsEl.textContent = "Preview unavailable";
+      showError("Your browser could not decode this video format to preview it.");
+    };
+  }
+
+  function buildRootManifest(profileName) {
+    return JSON.stringify(
+      {
+        Device: {
+          Model: "20GBA9901",
+          UUID: "",
+        },
+        Name: profileName,
+        Pages: {
+          Current: PAGE_ID,
+          Pages: [PAGE_ID],
+        },
+        Version: "2.0",
+      },
+      null,
+      4
+    );
+  }
+
+  function buildPageManifest(cols, rows) {
+    const actions = {};
+    for (let i = 0; i < cols; i++) {
+      for (let j = 0; j < rows; j++) {
+        actions[`${i},${j}`] = {
+          ActionID: uuid(),
+          LinkedTitle: true,
+          Name: "Switch Profile",
+          Settings: {
+            DeviceUUID: "",
+            PageIndex: 1,
+            ProfileUUID: "",
+          },
+          State: 0,
+          States: [
+            {
+              Image: `Images/segment_${i}_${j}.webp`,
+            },
+          ],
+          UUID: "com.elgato.streamdeck.profile.rotate",
+        };
+      }
+    }
+
+    return JSON.stringify(
+      {
+        Controllers: [
+          {
+            Actions: actions,
+            Type: "Keypad",
+          },
+        ],
+        Icon: "",
+        Name: "",
+      },
+      null,
+      2
+    );
+  }
+
+  async function ensureFFmpeg() {
+    if (ffmpeg) return ffmpeg;
+    if (!window.FFmpegWASM || !window.FFmpegUtil) {
+      throw new Error("ffmpeg.wasm failed to load. Check your network connection or ad blocker.");
+    }
+
+    setStatus("Loading ffmpeg.wasm (~30 MB, cached after first use)…", 2);
+    const { FFmpeg } = window.FFmpegWASM;
+    const { toBlobURL } = window.FFmpegUtil;
+
+    const instance = new FFmpeg();
+    instance.on("log", ({ message }) => appendLog(message));
+
+    const coreURL = await toBlobURL(`${FFMPEG_CORE_BASE}/ffmpeg-core.js`, "text/javascript");
+    const wasmURL = await toBlobURL(`${FFMPEG_CORE_BASE}/ffmpeg-core.wasm`, "application/wasm");
+
+    await instance.load({ coreURL, wasmURL });
+    ffmpeg = instance;
+    return ffmpeg;
+  }
+
+  async function generateProfile() {
+    if (!selectedFile || isBusy) return;
+    isBusy = true;
+    clearError();
+    clearTileUrls();
+    tileGrid.innerHTML = "";
+    resultCard.classList.add("hidden");
+    ffmpegLog.textContent = "";
+    generateBtn.disabled = true;
+
+    const model = MODELS[selectedModel];
+    const { cols, rows, templateId } = model;
+    const totalKeys = cols * rows;
+    const profileName = sanitizeFilename(profileNameInput.value || stripExtension(selectedFile.name));
+    const gapFraction = Number(gapInput.value) / 100;
+    const fps = Number(fpsInput.value);
+    const quality = Number(qualityInput.value);
+
+    const cellWidth = Math.floor(videoWidth / cols);
+    const cellHeight = Math.floor(videoHeight / rows);
+    const skipWidth = Math.floor(cellWidth * gapFraction);
+    const skipHeight = Math.floor(cellHeight * gapFraction);
+    const cropWidth = Math.max(2, cellWidth - 2 * skipWidth);
+    const cropHeight = Math.max(2, cellHeight - 2 * skipHeight);
+
+    const ext = getExtension(selectedFile.name);
+    const inputName = `input.${ext}`;
+
+    try {
+      const ff = await ensureFFmpeg();
+      const { fetchFile } = window.FFmpegUtil;
+
+      setStatus("Loading video into memory…", 5);
+      await ff.writeFile(inputName, await fetchFile(selectedFile));
+
+      const zip = new JSZip();
+      const sdProfileRoot = `${templateId}.sdProfile`;
+      const profileDir = `${sdProfileRoot}/Profiles/${PROFILE_DIR_ID}`;
+      const imagesDir = `${profileDir}/Images`;
+
+      zip.file(`${sdProfileRoot}/manifest.json`, buildRootManifest(profileName));
+      zip.file(`${profileDir}/manifest.json`, buildPageManifest(cols, rows));
+
+      tileGrid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+      const tileElements = [];
+
+      let completed = 0;
+      for (let i = 0; i < cols; i++) {
+        for (let j = 0; j < rows; j++) {
+          const x = i * cellWidth + skipWidth;
+          const y = j * cellHeight + skipHeight;
+          const outputName = `segment_${i}_${j}.webp`;
+
+          const pct = 8 + (completed / totalKeys) * 86;
+          setStatus(`Encoding key ${completed + 1} of ${totalKeys} (${i},${j})…`, pct);
+
+          await ff.exec([
+            "-i",
+            inputName,
+            "-vf",
+            `crop=${cropWidth}:${cropHeight}:${x}:${y},scale=144:-1:flags=lanczos,fps=fps=${fps}`,
+            "-q:v",
+            String(quality),
+            "-loop",
+            "0",
+            "-y",
+            outputName,
+          ]);
+
+          const data = await ff.readFile(outputName);
+          zip.file(`${imagesDir}/${outputName}`, data);
+          await ff.deleteFile(outputName);
+
+          const blobUrl = URL.createObjectURL(new Blob([data.buffer], { type: "image/webp" }));
+          tileObjectUrls.push(blobUrl);
+          tileElements.push({ i, j, blobUrl });
+
+          completed++;
+        }
+      }
+
+      // Clean up input video from WASM FS
+      await ff.deleteFile(inputName);
+
+      // Render tiles row-major (j then i) so preview matches the physical Stream Deck
+      tileElements
+        .sort((a, b) => a.j - b.j || a.i - b.i)
+        .forEach(({ blobUrl, i, j }) => {
+          const img = document.createElement("img");
+          img.src = blobUrl;
+          img.alt = `Key ${i},${j}`;
+          tileGrid.appendChild(img);
+        });
+
+      setStatus("Packaging .streamDeckProfile archive…", 96);
+      generatedBlob = await zip.generateAsync({ type: "blob" });
+      generatedFileName = `${profileName}.streamDeckProfile`;
+
+      setStatus(`Done! Created ${generatedFileName} (${(generatedBlob.size / 1024 / 1024).toFixed(2)} MB)`, 100);
+      resultCard.classList.remove("hidden");
+    } catch (err) {
+      console.error(err);
+      showError(`Conversion failed: ${err && err.message ? err.message : String(err)}`);
+    } finally {
+      isBusy = false;
+      generateBtn.disabled = !selectedFile || !videoWidth;
+    }
+  }
+
+  function triggerDownload() {
+    if (!generatedBlob) return;
+    const url = URL.createObjectURL(generatedBlob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = generatedFileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  // Event listeners
+  dropzone.addEventListener("click", (e) => {
+    if (e.target === changeFileBtn || !dropzone.classList.contains("has-file")) {
+      fileInput.click();
+    }
+  });
+
+  dropzone.addEventListener("keydown", (e) => {
+    if ((e.key === "Enter" || e.key === " ") && !dropzone.classList.contains("has-file")) {
+      e.preventDefault();
+      fileInput.click();
+    }
+  });
+
+  changeFileBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    fileInput.value = "";
+    fileInput.click();
+  });
+
+  fileInput.addEventListener("change", () => {
+    if (fileInput.files && fileInput.files[0]) {
+      handleFile(fileInput.files[0]);
+    }
+  });
+
+  ["dragenter", "dragover"].forEach((evt) => {
+    dropzone.addEventListener(evt, (e) => {
+      e.preventDefault();
+      dropzone.classList.add("dragover");
+    });
+  });
+
+  ["dragleave", "drop"].forEach((evt) => {
+    dropzone.addEventListener(evt, (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("dragover");
+    });
+  });
+
+  dropzone.addEventListener("drop", (e) => {
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (file) handleFile(file);
+  });
+
+  modelButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      modelButtons.forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      selectedModel = btn.dataset.model;
+      drawGridOverlay();
+    });
+  });
+
+  gapInput.addEventListener("input", () => {
+    gapValue.textContent = `${gapInput.value}%`;
+    drawGridOverlay();
+  });
+
+  fpsInput.addEventListener("input", () => {
+    fpsValue.textContent = fpsInput.value;
+  });
+
+  qualityInput.addEventListener("input", () => {
+    qualityValue.textContent = qualityInput.value;
+  });
+
+  window.addEventListener("resize", drawGridOverlay);
+  generateBtn.addEventListener("click", generateProfile);
+  downloadBtn.addEventListener("click", triggerDownload);
+})();

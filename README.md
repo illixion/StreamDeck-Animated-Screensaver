@@ -14,6 +14,17 @@ If this isn't desired, you can manually change which preset is used for each key
 
 ## Usage
 
+### Web Version (Static, Browser-Based)
+
+The `web/` directory contains a zero-backend static web app powered by [ffmpeg.wasm](https://github.com/ffmpegwasm/ffmpeg.wasm) and [JSZip](https://stuk.github.io/jszip/). It runs 100% client-side in the browser (using the single-threaded core, so no special COOP/COEP headers are needed—you can host `web/` directly on GitHub Pages, Netlify, Cloudflare Pages, or any static file server).
+
+To try it locally:
+
+```sh
+python3 -m http.server 8000 --directory web
+# Then open http://localhost:8000
+```
+
 ### Windows (and Linux)
 
 [Set up WSL and install Ubuntu from the Windows Store](https://ubuntu.com/tutorials/install-ubuntu-on-wsl2-on-windows-11-with-gui-support#1-overview), then once that's done, run these commands:

@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Stream Deck Animated Screensaver Generator</title>
+    <link rel="stylesheet" href="style.css" />
+    <!-- Single-threaded ffmpeg.wasm + JSZip (no COOP/COEP headers required) -->
+    <script src="https://unpkg.com/@ffmpeg/ffmpeg@0.12.10/dist/umd/ffmpeg.js"></script>
+    <script src="https://unpkg.com/@ffmpeg/util@0.12.1/dist/umd/index.js"></script>
+    <script src="https://unpkg.com/jszip@3.10.1/dist/jszip.min.js"></script>
+  </head>
+  <body>
+    <main class="container">
+      <header class="header">
+        <div class="badge">100% Client-Side &middot; ffmpeg.wasm</div>
+        <h1>Stream Deck Animated Screensaver</h1>
+        <p class="subtitle">
+          Convert any video into an Elgato <code>.streamDeckProfile</code> animated screensaver directly in your browser. Nothing is uploaded.
+        </p>
+      </header>
+
+      <section class="card">
+        <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Choose a video file">
+          <input id="file-input" type="file" accept="video/*,.mkv,.avi,.mov,.webm,.mp4,.gif" hidden />
+          <div id="dropzone-prompt" class="dropzone-prompt">
+            <svg class="upload-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="17 8 12 3 7 8" />
+              <line x1="12" y1="3" x2="12" y2="15" />
+            </svg>
+            <p class="drop-title">Drop a video here, or <span class="link-text">browse</span></p>
+            <p class="drop-hint">MP4, WebM, MOV, MKV, AVI, GIF &middot; Best aspect ratio: 5:3 (Standard) or 2:1 (XL)</p>
+          </div>
+          <div id="preview-wrapper" class="preview-wrapper hidden">
+            <div class="preview-stage">
+              <video id="video-preview" muted loop playsinline></video>
+              <canvas id="grid-overlay"></canvas>
+            </div>
+            <div class="file-meta">
+              <span id="file-name" class="file-name"></span>
+              <span id="file-dims" class="file-dims"></span>
+              <button id="change-file-btn" type="button" class="btn-ghost">Change video</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="controls-grid">
+          <div class="field">
+            <label for="model-select">Stream Deck Model</label>
+            <div class="segmented" role="group" aria-label="Stream Deck Model">
+              <button type="button" class="seg-btn active" data-model="standard">
+                <strong>Standard</strong>
+                <span>5 &times; 3 (15 keys)</span>
+              </button>
+              <button type="button" class="seg-btn" data-model="xl">
+                <strong>XL</strong>
+                <span>8 &times; 4 (32 keys)</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="profile-name">Profile Name</label>
+            <input id="profile-name" type="text" placeholder="My Screensaver" autocomplete="off" />
+          </div>
+        </div>
+
+        <details class="advanced">
+          <summary>Advanced settings</summary>
+          <div class="advanced-grid">
+            <div class="field">
+              <label for="gap-input">Bezel gap margin: <span id="gap-value">10%</span></label>
+              <input id="gap-input" type="range" min="0" max="25" value="10" />
+            </div>
+            <div class="field">
+              <label for="fps-input">Frame rate (FPS): <span id="fps-value">30</span></label>
+              <input id="fps-input" type="range" min="5" max="30" value="30" step="5" />
+            </div>
+            <div class="field">
+              <label for="quality-input">WebP quality: <span id="quality-value">100</span></label>
+              <input id="quality-input" type="range" min="40" max="100" value="100" step="5" />
+            </div>
+          </div>
+        </details>
+
+        <div class="actions">
+          <button id="generate-btn" type="button" class="btn-primary" disabled>
+            Generate .streamDeckProfile
+          </button>
+        </div>
+
+        <div id="status-area" class="status-area hidden">
+          <div class="status-row">
+            <span id="status-text">Initializing ffmpeg.wasm…</span>
+            <span id="status-pct">0%</span>
+          </div>
+          <div class="progress-track">
+            <div id="progress-bar" class="progress-bar"></div>
+          </div>
+          <details class="log-details">
+            <summary>FFmpeg log</summary>
+            <pre id="ffmpeg-log"></pre>
+          </details>
+        </div>
+
+        <div id="error-box" class="error-box hidden" role="alert"></div>
+      </section>
+
+      <section id="result-card" class="card hidden">
+        <div class="result-header">
+          <div>
+            <h2>Ready to install</h2>
+            <p class="result-hint">Double-click the downloaded file to import it into Elgato Stream Deck.</p>
+          </div>
+          <button id="download-btn" type="button" class="btn-primary">
+            Download Profile
+          </button>
+        </div>
+        <div id="tile-grid" class="tile-grid"></div>
+      </section>
+
+      <footer class="footer">
+        <p>
+          Uses <a href="https://github.com/ffmpegwasm/ffmpeg.wasm" target="_blank" rel="noopener">ffmpeg.wasm</a> &amp;
+          <a href="https://stuk.github.io/jszip/" target="_blank" rel="noopener">JSZip</a>.
+          Open source (MIT) &middot;
+          <a href="https://github.com/illixion/StreamDeck-Animated-Screensaver" target="_blank" rel="noopener">GitHub</a>
+        </p>
+        <p class="tip">
+          Tip: Pressing any key while the screensaver is active switches to the next profile, so place it last in your profile list.
+        </p>
+      </footer>
+    </main>
+
+    <script src="app.js"></script>
+  </body>
+</html>
