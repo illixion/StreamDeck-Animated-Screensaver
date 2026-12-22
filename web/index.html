@@ -46,6 +46,43 @@
           </div>
         </div>
 
+        <div class="output-mode-section">
+          <div class="field">
+            <label>Output Mode</label>
+            <div class="segmented" role="group" aria-label="Output Mode">
+              <button type="button" class="seg-btn active" data-output-mode="new">
+                <strong>New screensaver</strong>
+                <span>Create a blank tile profile</span>
+              </button>
+              <button type="button" class="seg-btn" data-output-mode="alter">
+                <strong>Alter existing profile / backup</strong>
+                <span>Replace button icons with tiles</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="alter-panel" class="alter-panel hidden">
+            <div id="alter-dropzone" class="target-dropzone" tabindex="0" role="button" aria-label="Import Stream Deck profile or backup to alter">
+              <input id="alter-file-input" type="file" accept=".streamDeckProfile,.streamDeckProfilesBackup,.zip" hidden />
+              <span class="drop-title">Drop a <code>.streamDeckProfile</code> or <code>.streamDeckProfilesBackup</code>, or <span class="link-text">browse</span></span>
+              <span class="drop-hint">All existing actions, toggles, settings, and other pages are preserved &mdash; only button icons are replaced with tiles.</span>
+            </div>
+
+            <div id="alter-selectors" class="alter-selectors hidden">
+              <div class="field">
+                <label for="alter-profile-select">Profile</label>
+                <select id="alter-profile-select" class="select-input"></select>
+              </div>
+              <div class="field">
+                <label for="alter-page-select">Page</label>
+                <select id="alter-page-select" class="select-input"></select>
+              </div>
+            </div>
+
+            <div id="alter-status" class="target-status hidden"></div>
+          </div>
+        </div>
+
         <div class="controls-grid">
           <div class="field">
             <label for="model-select">Stream Deck Model</label>
@@ -61,13 +98,13 @@
             </div>
           </div>
 
-          <div class="field">
+          <div id="profile-name-field" class="field">
             <label for="profile-name">Profile Name</label>
             <input id="profile-name" type="text" placeholder="My Screensaver" autocomplete="off" />
           </div>
         </div>
 
-        <div class="return-section">
+        <div id="return-section" class="return-section">
           <div class="field">
             <label>When any key is pressed</label>
             <div class="segmented" role="group" aria-label="Key press behavior">
@@ -201,7 +238,7 @@
               <polyline points="7 10 12 15 17 10" />
               <line x1="12" y1="15" x2="12" y2="3" />
             </svg>
-            Download .streamDeckProfile
+            <span id="download-btn-label">Download .streamDeckProfile</span>
           </button>
         </div>
       </section>

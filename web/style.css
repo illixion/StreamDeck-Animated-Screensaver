@@ -183,6 +183,10 @@ code {
   margin-top: 20px;
 }
 
+.controls-grid.single-col {
+  grid-template-columns: 1fr;
+}
+
 @media (max-width: 640px) {
   .controls-grid {
     grid-template-columns: 1fr;
@@ -226,6 +230,29 @@ code {
   font-size: 14px;
   outline: none;
   transition: border-color 0.15s ease;
+}
+
+.output-mode-section {
+  margin-top: 20px;
+}
+
+.alter-panel {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.alter-selectors {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+@media (max-width: 560px) {
+  .alter-selectors {
+    grid-template-columns: 1fr;
+  }
 }
 
 .return-section {
@@ -442,6 +469,11 @@ code {
   border-radius: 8px;
   background: linear-gradient(145deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0) 42%);
   pointer-events: none;
+}
+
+.deck-key.is-empty-key {
+  opacity: 0.22;
+  border-style: dashed;
 }
 
 .advanced-grid-2 {

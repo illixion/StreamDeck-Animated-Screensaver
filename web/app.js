@@ -32,6 +32,17 @@
   const changeFileBtn = document.getElementById("change-file-btn");
   const profileNameInput = document.getElementById("profile-name");
   const modelButtons = document.querySelectorAll("[data-model]");
+  const outputModeButtons = document.querySelectorAll("[data-output-mode]");
+  const alterPanel = document.getElementById("alter-panel");
+  const alterDropzone = document.getElementById("alter-dropzone");
+  const alterFileInput = document.getElementById("alter-file-input");
+  const alterSelectors = document.getElementById("alter-selectors");
+  const alterProfileSelect = document.getElementById("alter-profile-select");
+  const alterPageSelect = document.getElementById("alter-page-select");
+  const alterStatus = document.getElementById("alter-status");
+  const controlsGrid = document.querySelector(".controls-grid");
+  const profileNameField = document.getElementById("profile-name-field");
+  const returnSection = document.getElementById("return-section");
   const targetModeButtons = document.querySelectorAll("[data-target-mode]");
   const nextProfileTip = document.getElementById("next-profile-tip");
   const targetProfilePanel = document.getElementById("target-profile-panel");
@@ -65,6 +76,7 @@
   const errorBox = document.getElementById("error-box");
   const resultCard = document.getElementById("result-card");
   const downloadBtn = document.getElementById("download-btn");
+  const downloadBtnLabel = document.getElementById("download-btn-label");
 
   const STORAGE_KEY = "sd-screensaver-target-profile";
   let selectedFile = null;
@@ -80,6 +92,11 @@
   let videoObjectUrl = null;
   let previewObjectUrl = null;
   let selectedModel = "standard";
+  let outputMode = "new"; // "new" | "alter"
+  let alterArchiveFile = null;
+  let alterProfiles = [];
+  let selectedAlterProfile = null;
+  let selectedAlterPage = null;
   let targetMode = "next";
   let discoveredProfiles = [];
   let deckKeyCanvases = [];
@@ -123,7 +140,7 @@
     const msg = reason && reason.message ? reason.message : String(reason || "Unknown error");
     showError(`Unexpected error: ${msg}`);
     isBusy = false;
-    generateBtn.disabled = !selectedFile || !(videoWidth || (isImageFile && imagePreview.naturalWidth));
+    updateGenerateButtonState();
   });
 
   function clearError() {
@@ -268,10 +285,11 @@
         canvas.height = 144;
         keyEl.appendChild(canvas);
         deckGrid.appendChild(keyEl);
-        deckKeyCanvases.push({ i, j, canvas, ctx: canvas.getContext("2d") });
+        deckKeyCanvases.push({ i, j, keyEl, canvas, ctx: canvas.getContext("2d") });
       }
     }
     updateDeckGridGap();
+    syncDeckKeyStates();
   }
 
   function renderDeckPreviewFrame() {
@@ -320,9 +338,13 @@
     return idx > 0 ? name.slice(0, idx) : name;
   }
 
-  function getExtension(name) {
+  function getRawExtension(name) {
     const idx = name.lastIndexOf(".");
-    return idx > 0 ? name.slice(idx + 1).toLowerCase() : "mp4";
+    return idx > 0 ? name.slice(idx + 1) : "";
+  }
+
+  function getExtension(name) {
+    return getRawExtension(name).toLowerCase() || "mp4";
   }
 
   function sanitizeFilename(name) {
@@ -543,7 +565,7 @@
   }
 
   function startPreview() {
-    generateBtn.disabled = false;
+    updateGenerateButtonState();
     statusArea.classList.add("hidden");
     deckPreviewSection.classList.remove("hidden");
     rebuildDeckPreviewGrid();
@@ -563,7 +585,6 @@
     clearError();
     resultCard.classList.add("hidden");
     generateBtn.classList.remove("is-secondary");
-    generateBtn.textContent = "Generate .streamDeckProfile";
     selectedFile = file;
     // GIFs are treated as video so they can be trimmed (previewed via ffmpeg).
     isImageFile = isImageUpload(file) && !isGifFile(file);
@@ -579,7 +600,7 @@
     dropzonePrompt.classList.add("hidden");
     previewWrapper.classList.remove("hidden");
     dropzone.classList.add("has-file");
-    generateBtn.disabled = true;
+    updateGenerateButtonState();
 
     if (isImageFile) {
       videoPreview.pause();
@@ -597,7 +618,7 @@
           return;
         }
         fileDimsEl.textContent = `${videoWidth} × ${videoHeight} px`;
-        generateBtn.disabled = false;
+        updateGenerateButtonState();
         deckPreviewSection.classList.remove("hidden");
         rebuildDeckPreviewGrid();
         drawGridOverlay();
@@ -991,32 +1012,303 @@
     });
   }
 
-  async function generateProfile() {
-    if (!selectedFile || isBusy) return;
-    isBusy = true;
-    clearError();
-    clearTileUrls();
-    resultCard.classList.add("hidden");
-    generateBtn.classList.remove("is-secondary");
-    generateBtn.textContent = "Generate .streamDeckProfile";
-    ffmpegLog.textContent = "";
-    generateBtn.disabled = true;
+  function inferModelFromDeviceId(deviceModel) {
+    if (!deviceModel || typeof deviceModel !== "string") return null;
+    const upper = deviceModel.toUpperCase();
+    if (upper.startsWith("20GAT")) return "xl";
+    if (upper.startsWith("20GBA") || upper.startsWith("20GAA")) return "standard";
+    return null;
+  }
 
-    const model = MODELS[selectedModel];
-    const { cols, rows } = model;
-    const profileFolderId = uuid().toUpperCase();
-    const targetProfileUUID =
-      targetMode === "specific" ? targetUuidInput.value.trim().toLowerCase() : "";
-    const targetPageIndex =
-      targetMode === "specific" ? Math.max(0, Number(targetPageInput.value) || 0) : 1;
+  function setSelectedModel(modelKey) {
+    if (!MODELS[modelKey]) return;
+    selectedModel = modelKey;
+    modelButtons.forEach((b) => b.classList.toggle("active", b.dataset.model === modelKey));
+    drawGridOverlay();
+    if (videoWidth && videoHeight) {
+      rebuildDeckPreviewGrid();
+      renderDeckPreviewFrame();
+    }
+    if (outputMode === "alter") {
+      updateAlterStatus();
+    }
+    updateGenerateButtonState();
+  }
 
-    if (targetMode === "specific" && targetProfileUUID) {
-      const selectedObj = discoveredProfiles.find((p) => p.id === targetProfileUUID);
-      saveTargetProfile(targetProfileUUID, selectedObj ? selectedObj.name : "", targetPageIndex);
+  function getOccupiedCoordsInGrid() {
+    if (!selectedAlterPage) return [];
+    const { cols, rows } = MODELS[selectedModel];
+    return selectedAlterPage.occupiedKeys.filter(
+      (k) => k.col >= 0 && k.col < cols && k.row >= 0 && k.row < rows
+    );
+  }
+
+  function getActiveOccupiedKeySet() {
+    if (outputMode !== "alter" || !selectedAlterPage) return null;
+    const set = new Set();
+    for (const k of getOccupiedCoordsInGrid()) {
+      set.add(`${k.col},${k.row}`);
+    }
+    return set;
+  }
+
+  function syncDeckKeyStates() {
+    const activeSet = getActiveOccupiedKeySet();
+    for (const { i, j, keyEl } of deckKeyCanvases) {
+      if (!keyEl) continue;
+      keyEl.classList.toggle("is-empty-key", activeSet !== null && !activeSet.has(`${i},${j}`));
+    }
+  }
+
+  function updateGenerateButtonState(isRegenerate = false) {
+    const hasMedia = Boolean(
+      selectedFile && (videoWidth || (isImageFile && imagePreview.naturalWidth))
+    );
+    if (outputMode === "alter") {
+      const hasTarget = Boolean(
+        alterArchiveFile && selectedAlterPage && getOccupiedCoordsInGrid().length > 0
+      );
+      generateBtn.disabled = isBusy || !hasMedia || !hasTarget;
+      generateBtn.textContent = isRegenerate
+        ? "Regenerate updated archive"
+        : "Update profile / backup";
+    } else {
+      generateBtn.disabled = isBusy || !hasMedia;
+      generateBtn.textContent = isRegenerate
+        ? "Regenerate .streamDeckProfile"
+        : "Generate .streamDeckProfile";
+    }
+  }
+
+  function updateAlterStatus() {
+    if (!selectedAlterProfile || !selectedAlterPage) {
+      alterStatus.classList.add("hidden");
+      return;
+    }
+    const inGrid = getOccupiedCoordsInGrid();
+    const totalOnPage = selectedAlterPage.occupiedKeys.length;
+    if (inGrid.length === 0) {
+      alterStatus.textContent = `Loaded "${selectedAlterProfile.name}" · ${selectedAlterPage.label} has no Keypad buttons in ${MODELS[selectedModel].label} to update.`;
+    } else {
+      const summary = inGrid
+        .slice(0, 6)
+        .map((k) => `${k.col},${k.row} ${k.name}${k.stateCount > 1 ? ` (${k.stateCount} states)` : ""}`)
+        .join(", ");
+      const more = inGrid.length > 6 ? `, +${inGrid.length - 6} more` : "";
+      const skippedNote =
+        totalOnPage > inGrid.length ? ` (${totalOnPage - inGrid.length} outside grid)` : "";
+      alterStatus.textContent = `Ready: "${selectedAlterProfile.name}" · ${selectedAlterPage.label} · ${inGrid.length} button${inGrid.length === 1 ? "" : "s"} (${summary}${more})${skippedNote}`;
+    }
+    alterStatus.classList.remove("hidden");
+  }
+
+  function populateAlterPages(profile) {
+    selectedAlterProfile = profile;
+    alterPageSelect.innerHTML = "";
+    if (!profile || profile.pages.length === 0) {
+      selectedAlterPage = null;
+      updateAlterStatus();
+      syncDeckKeyStates();
+      updateGenerateButtonState();
+      return;
     }
 
-    const totalKeys = cols * rows;
-    const profileName = sanitizeFilename(profileNameInput.value || stripExtension(selectedFile.name));
+    for (const page of profile.pages) {
+      const opt = document.createElement("option");
+      opt.value = page.id;
+      const count = page.occupiedKeys.length;
+      opt.textContent = `${page.label} (${count} button${count === 1 ? "" : "s"})`;
+      alterPageSelect.appendChild(opt);
+    }
+
+    const preferred =
+      profile.pages.find((p) => p.occupiedKeys.length > 0) || profile.pages[0];
+    alterPageSelect.value = preferred.id;
+    selectedAlterPage = preferred;
+
+    const inferred = inferModelFromDeviceId(profile.deviceModel);
+    if (inferred && inferred !== selectedModel) {
+      setSelectedModel(inferred);
+    } else {
+      updateAlterStatus();
+      syncDeckKeyStates();
+      updateGenerateButtonState();
+    }
+  }
+
+  async function handleAlterArchive(file) {
+    if (!file) return;
+    clearError();
+    alterSelectors.classList.add("hidden");
+    alterStatus.classList.add("hidden");
+    alterProfiles = [];
+    selectedAlterProfile = null;
+    selectedAlterPage = null;
+
+    try {
+      const zip = await JSZip.loadAsync(file);
+      const manifestRegex = /^(.+?\.sdProfile)\/manifest\.json$/i;
+      const allPaths = Object.keys(zip.files).filter((p) => !zip.files[p].dir);
+      const profileManifestPaths = allPaths.filter((p) => manifestRegex.test(p));
+
+      const profiles = [];
+      for (const manifestPath of profileManifestPaths) {
+        const m = manifestPath.match(manifestRegex);
+        if (!m) continue;
+        const sdProfileDir = m[1];
+        const idMatch = sdProfileDir.match(/([^/]+)\.sdProfile$/i);
+        const id = (idMatch ? idMatch[1] : sdProfileDir).toLowerCase();
+
+        let rootManifest = {};
+        try {
+          rootManifest = JSON.parse(await zip.files[manifestPath].async("string")) || {};
+        } catch {
+          rootManifest = {};
+        }
+
+        const name =
+          typeof rootManifest.Name === "string" && rootManifest.Name.trim()
+            ? rootManifest.Name.trim()
+            : id;
+        const deviceModel =
+          rootManifest.Device && typeof rootManifest.Device.Model === "string"
+            ? rootManifest.Device.Model
+            : "";
+
+        const prefixLower = `${sdProfileDir}/Profiles/`.toLowerCase();
+        const pageDirByIdLower = new Map();
+        for (const p of allPaths) {
+          if (!p.toLowerCase().startsWith(prefixLower)) continue;
+          const rest = p.slice(prefixLower.length);
+          const parts = rest.split("/");
+          if (parts.length === 2 && parts[1].toLowerCase() === "manifest.json") {
+            pageDirByIdLower.set(parts[0].toLowerCase(), `${sdProfileDir}/Profiles/${parts[0]}`);
+          }
+        }
+
+        const orderedPageIds = [];
+        const pageLabels = new Map();
+        const pagesArr =
+          rootManifest.Pages && Array.isArray(rootManifest.Pages.Pages)
+            ? rootManifest.Pages.Pages
+            : [];
+        pagesArr.forEach((pid, idx) => {
+          const lower = String(pid).toLowerCase();
+          if (pageDirByIdLower.has(lower) && !pageLabels.has(lower)) {
+            orderedPageIds.push(lower);
+            pageLabels.set(lower, `Page ${idx + 1}`);
+          }
+        });
+        const defaultId =
+          rootManifest.Pages && typeof rootManifest.Pages.Default === "string"
+            ? rootManifest.Pages.Default.toLowerCase()
+            : "";
+        if (defaultId && pageDirByIdLower.has(defaultId) && !pageLabels.has(defaultId)) {
+          orderedPageIds.push(defaultId);
+          pageLabels.set(defaultId, "Default Page");
+        }
+        for (const lower of pageDirByIdLower.keys()) {
+          if (!pageLabels.has(lower)) {
+            orderedPageIds.push(lower);
+            pageLabels.set(lower, `Page (${lower.slice(0, 8)}…)`);
+          }
+        }
+
+        const pages = [];
+        for (const pid of orderedPageIds) {
+          const dir = pageDirByIdLower.get(pid);
+          const pageManifestPath = `${dir}/manifest.json`;
+          let occupiedKeys = [];
+          try {
+            const pageJson = JSON.parse(await zip.files[pageManifestPath].async("string"));
+            const controllers = Array.isArray(pageJson.Controllers) ? pageJson.Controllers : [];
+            const keypad = controllers.find(
+              (c) => c && typeof c.Type === "string" && c.Type.toLowerCase() === "keypad"
+            );
+            const actions = keypad && keypad.Actions && typeof keypad.Actions === "object" ? keypad.Actions : {};
+            for (const [coordKey, action] of Object.entries(actions)) {
+              const coordMatch = coordKey.match(/^(\d+),(\d+)$/);
+              if (!coordMatch || !action) continue;
+              occupiedKeys.push({
+                key: coordKey,
+                col: Number(coordMatch[1]),
+                row: Number(coordMatch[2]),
+                name: action.Name || action.UUID || "Button",
+                stateCount: Array.isArray(action.States) ? action.States.length : 0,
+              });
+            }
+            occupiedKeys.sort((a, b) => a.row - b.row || a.col - b.col);
+          } catch {
+            occupiedKeys = [];
+          }
+          pages.push({
+            id: pid,
+            label: pageLabels.get(pid) || pid,
+            dir,
+            manifestPath: pageManifestPath,
+            occupiedKeys,
+          });
+        }
+
+        profiles.push({ id, name, deviceModel, sdProfileDir, pages });
+      }
+
+      if (profiles.length === 0) {
+        showError(
+          "No .sdProfile folders were found inside that file. Export a profile or backup from Elgato Stream Deck."
+        );
+        return;
+      }
+
+      profiles.sort((a, b) => {
+        const aDef = a.name.toLowerCase() === "default profile" ? 0 : 1;
+        const bDef = b.name.toLowerCase() === "default profile" ? 0 : 1;
+        return aDef - bDef || a.name.localeCompare(b.name);
+      });
+
+      alterArchiveFile = file;
+      alterProfiles = profiles;
+      alterProfileSelect.innerHTML = "";
+      for (const profile of profiles) {
+        const opt = document.createElement("option");
+        opt.value = profile.id;
+        opt.textContent = `${profile.name} (${profile.pages.length} page${profile.pages.length === 1 ? "" : "s"})`;
+        alterProfileSelect.appendChild(opt);
+      }
+
+      alterSelectors.classList.remove("hidden");
+      populateAlterPages(profiles[0]);
+    } catch (err) {
+      showError(
+        `Could not read Stream Deck archive: ${err && err.message ? err.message : String(err)}`
+      );
+    }
+  }
+
+  function collectReferencedImagesInPageManifest(pageManifest) {
+    const refs = new Set();
+    if (pageManifest && typeof pageManifest.Icon === "string" && pageManifest.Icon) {
+      refs.add(pageManifest.Icon);
+    }
+    const controllers = Array.isArray(pageManifest && pageManifest.Controllers)
+      ? pageManifest.Controllers
+      : [];
+    for (const ctrl of controllers) {
+      if (!ctrl || !ctrl.Actions || typeof ctrl.Actions !== "object") continue;
+      for (const action of Object.values(ctrl.Actions)) {
+        if (!action || !Array.isArray(action.States)) continue;
+        for (const state of action.States) {
+          if (state && typeof state.Image === "string" && state.Image) {
+            refs.add(state.Image);
+          }
+        }
+      }
+    }
+    return refs;
+  }
+
+  async function encodeTilesForCoords(coords, imagesDir, zip) {
+    const { cols, rows } = MODELS[selectedModel];
     const gapFraction = Number(gapInput.value) / 100;
     const fps = Number(fpsInput.value);
     const quality = Number(qualityInput.value);
@@ -1029,118 +1321,204 @@
     const cropWidth = Math.max(2, cellWidth - 2 * skipWidth);
     const cropHeight = Math.max(2, cellHeight - 2 * skipHeight);
 
+    const totalKeys = coords.length;
     const ext = getExtension(selectedFile.name);
     const inputName = `input.${ext}`;
 
+    if (isStaticImageFile(selectedFile)) {
+      let completed = 0;
+      for (const { i, j } of coords) {
+        const x = Math.round(viewX + i * cellWidth + skipWidth);
+        const y = Math.round(viewY + j * cellHeight + skipHeight);
+        const outputName = `segment_${i}_${j}.webp`;
+
+        const pct = 5 + (completed / totalKeys) * 88;
+        setStatus(`Rendering key ${completed + 1} of ${totalKeys} (${i},${j})…`, pct);
+
+        const blob = await renderCanvasToWebpBlob(
+          imagePreview,
+          x,
+          y,
+          cropWidth,
+          cropHeight,
+          quality
+        );
+        zip.file(`${imagesDir}/${outputName}`, blob);
+        tileObjectUrls.push(URL.createObjectURL(blob));
+        completed++;
+      }
+      return;
+    }
+
+    const ff = await ensureFFmpeg();
+    const { fetchFile } = window.FFmpegUtil;
+
+    setStatus("Loading video into memory…", 5);
+    await ff.writeFile(inputName, await fetchFile(selectedFile));
+
     try {
-      const zip = new JSZip();
-      const sdProfileRoot = `${profileFolderId}.sdProfile`;
-      const profileDir = `${sdProfileRoot}/Profiles/${PROFILE_DIR_ID}`;
-      const imagesDir = `${profileDir}/Images`;
+      let completed = 0;
+      for (const { i, j } of coords) {
+        const x = Math.round(viewX + i * cellWidth + skipWidth);
+        const y = Math.round(viewY + j * cellHeight + skipHeight);
+        const outputName = `segment_${i}_${j}.webp`;
 
-      zip.file(`${sdProfileRoot}/manifest.json`, buildRootManifest(profileName));
-      zip.file(
-        `${profileDir}/manifest.json`,
-        buildPageManifest(cols, rows, targetProfileUUID, targetPageIndex)
-      );
+        const pct = 8 + (completed / totalKeys) * 86;
+        setStatus(`Encoding key ${completed + 1} of ${totalKeys} (${i},${j})…`, pct);
 
-      const tileElements = [];
-
-      if (isStaticImageFile(selectedFile)) {
-        // Fast path: static images don't need ffmpeg.wasm at all
-        let completed = 0;
-        for (let i = 0; i < cols; i++) {
-          for (let j = 0; j < rows; j++) {
-            const x = Math.round(viewX + i * cellWidth + skipWidth);
-            const y = Math.round(viewY + j * cellHeight + skipHeight);
-            const outputName = `segment_${i}_${j}.webp`;
-
-            const pct = 5 + (completed / totalKeys) * 88;
-            setStatus(`Rendering key ${completed + 1} of ${totalKeys} (${i},${j})…`, pct);
-
-            const blob = await renderCanvasToWebpBlob(
-              imagePreview,
-              x,
-              y,
-              cropWidth,
-              cropHeight,
-              quality
-            );
-            zip.file(`${imagesDir}/${outputName}`, blob);
-
-            const blobUrl = URL.createObjectURL(blob);
-            tileObjectUrls.push(blobUrl);
-            tileElements.push({ i, j, blobUrl });
-            completed++;
-          }
+        const rc = await ff.exec([
+          ...(isTrimmed()
+            ? ["-ss", trimStart.toFixed(3), "-t", (trimEnd - trimStart).toFixed(3)]
+            : []),
+          "-i",
+          inputName,
+          "-vf",
+          `crop=${cropWidth}:${cropHeight}:${x}:${y},scale=144:-1:flags=lanczos${playbackSpeed !== 1 ? `,setpts=PTS/${playbackSpeed}` : ""},fps=fps=${fps}`,
+          "-q:v",
+          String(quality),
+          "-loop",
+          "0",
+          "-y",
+          outputName,
+        ]);
+        if (rc !== 0) {
+          const detail = lastLogLine();
+          throw new Error(
+            `ffmpeg failed on key (${i},${j}) with exit code ${rc}${detail ? `: ${detail}` : ""}`
+          );
         }
-      } else {
-        const ff = await ensureFFmpeg();
-        const { fetchFile } = window.FFmpegUtil;
 
-        setStatus("Loading video into memory…", 5);
-        await ff.writeFile(inputName, await fetchFile(selectedFile));
+        const data = await ff.readFile(outputName);
+        zip.file(`${imagesDir}/${outputName}`, data);
+        await ff.deleteFile(outputName);
 
-        let completed = 0;
-        for (let i = 0; i < cols; i++) {
-          for (let j = 0; j < rows; j++) {
-            const x = Math.round(viewX + i * cellWidth + skipWidth);
-            const y = Math.round(viewY + j * cellHeight + skipHeight);
-            const outputName = `segment_${i}_${j}.webp`;
+        tileObjectUrls.push(URL.createObjectURL(new Blob([data.buffer], { type: "image/webp" })));
+        completed++;
+      }
+    } finally {
+      await ff.deleteFile(inputName).catch(() => {});
+    }
+  }
 
-            const pct = 8 + (completed / totalKeys) * 86;
-            setStatus(`Encoding key ${completed + 1} of ${totalKeys} (${i},${j})…`, pct);
+  async function generateProfile() {
+    if (!selectedFile || isBusy) return;
+    if (outputMode === "alter" && (!alterArchiveFile || !selectedAlterPage)) return;
+    isBusy = true;
+    clearError();
+    clearTileUrls();
+    resultCard.classList.add("hidden");
+    generateBtn.classList.remove("is-secondary");
+    ffmpegLog.textContent = "";
+    updateGenerateButtonState();
 
-            const rc = await ff.exec([
-              ...(isTrimmed()
-                ? ["-ss", trimStart.toFixed(3), "-t", (trimEnd - trimStart).toFixed(3)]
-                : []),
-              "-i",
-              inputName,
-              "-vf",
-              `crop=${cropWidth}:${cropHeight}:${x}:${y},scale=144:-1:flags=lanczos${playbackSpeed !== 1 ? `,setpts=PTS/${playbackSpeed}` : ""},fps=fps=${fps}`,
-              "-q:v",
-              String(quality),
-              "-loop",
-              "0",
-              "-y",
-              outputName,
-            ]);
-            if (rc !== 0) {
-              const detail = lastLogLine();
-              throw new Error(`ffmpeg failed on key (${i},${j}) with exit code ${rc}${detail ? `: ${detail}` : ""}`);
+    const { cols, rows } = MODELS[selectedModel];
+
+    try {
+      let zip;
+      let outFileName;
+
+      if (outputMode === "alter") {
+        setStatus("Opening Stream Deck archive…", 2);
+        zip = await JSZip.loadAsync(alterArchiveFile);
+        const page = selectedAlterPage;
+        const pageManifestText = await zip.files[page.manifestPath].async("string");
+        const pageManifest = JSON.parse(pageManifestText);
+        const controllers = Array.isArray(pageManifest.Controllers) ? pageManifest.Controllers : [];
+        const keypad = controllers.find(
+          (c) => c && typeof c.Type === "string" && c.Type.toLowerCase() === "keypad"
+        );
+        const actions = keypad && keypad.Actions ? keypad.Actions : {};
+
+        const coords = getOccupiedCoordsInGrid().map((k) => ({ i: k.col, j: k.row }));
+        if (coords.length === 0) {
+          throw new Error("No Keypad buttons found on the selected page within the current grid.");
+        }
+
+        const imagesDir = `${page.dir}/Images`;
+        await encodeTilesForCoords(coords, imagesDir, zip);
+
+        const removedCandidates = new Set();
+        for (const { i, j } of coords) {
+          const action = actions[`${i},${j}`];
+          if (!action) continue;
+          const tileRelPath = `Images/segment_${i}_${j}.webp`;
+          if (Array.isArray(action.States) && action.States.length > 0) {
+            for (const state of action.States) {
+              if (!state || typeof state !== "object") continue;
+              if (typeof state.Image === "string" && state.Image && state.Image !== tileRelPath) {
+                removedCandidates.add(state.Image);
+              }
+              state.Image = tileRelPath;
             }
-
-            const data = await ff.readFile(outputName);
-            zip.file(`${imagesDir}/${outputName}`, data);
-            await ff.deleteFile(outputName);
-
-            const blobUrl = URL.createObjectURL(new Blob([data.buffer], { type: "image/webp" }));
-            tileObjectUrls.push(blobUrl);
-            tileElements.push({ i, j, blobUrl });
-
-            completed++;
+          } else {
+            action.States = [{ Image: tileRelPath }];
           }
         }
 
-        // Clean up input video from WASM FS
-        await ff.deleteFile(inputName);
+        const stillReferenced = collectReferencedImagesInPageManifest(pageManifest);
+        for (const oldRelPath of removedCandidates) {
+          if (!stillReferenced.has(oldRelPath)) {
+            zip.remove(`${page.dir}/${oldRelPath}`);
+          }
+        }
+
+        zip.file(page.manifestPath, JSON.stringify(pageManifest, null, 2));
+        const origExt = getRawExtension(alterArchiveFile.name) || "streamDeckProfile";
+        outFileName = `${sanitizeFilename(stripExtension(alterArchiveFile.name))} (tiled).${origExt}`;
+      } else {
+        const profileFolderId = uuid().toUpperCase();
+        const targetProfileUUID =
+          targetMode === "specific" ? targetUuidInput.value.trim().toLowerCase() : "";
+        const targetPageIndex =
+          targetMode === "specific" ? Math.max(0, Number(targetPageInput.value) || 0) : 1;
+
+        if (targetMode === "specific" && targetProfileUUID) {
+          const selectedObj = discoveredProfiles.find((p) => p.id === targetProfileUUID);
+          saveTargetProfile(targetProfileUUID, selectedObj ? selectedObj.name : "", targetPageIndex);
+        }
+
+        const profileName = sanitizeFilename(
+          profileNameInput.value || stripExtension(selectedFile.name)
+        );
+        zip = new JSZip();
+        const sdProfileRoot = `${profileFolderId}.sdProfile`;
+        const profileDir = `${sdProfileRoot}/Profiles/${PROFILE_DIR_ID}`;
+        const imagesDir = `${profileDir}/Images`;
+
+        zip.file(`${sdProfileRoot}/manifest.json`, buildRootManifest(profileName));
+        zip.file(
+          `${profileDir}/manifest.json`,
+          buildPageManifest(cols, rows, targetProfileUUID, targetPageIndex)
+        );
+
+        const coords = [];
+        for (let i = 0; i < cols; i++) {
+          for (let j = 0; j < rows; j++) {
+            coords.push({ i, j });
+          }
+        }
+        await encodeTilesForCoords(coords, imagesDir, zip);
+        outFileName = `${profileName}.streamDeckProfile`;
       }
 
-      setStatus("Packaging .streamDeckProfile archive…", 96);
+      setStatus("Packaging archive…", 96);
       generatedBlob = await zip.generateAsync({ type: "blob" });
-      generatedFileName = `${profileName}.streamDeckProfile`;
+      generatedFileName = outFileName;
+      downloadBtnLabel.textContent = `Download .${getRawExtension(outFileName) || "streamDeckProfile"}`;
 
-      setStatus(`Done! Created ${generatedFileName} (${(generatedBlob.size / 1024 / 1024).toFixed(2)} MB)`, 100);
+      setStatus(
+        `Done! Created ${generatedFileName} (${(generatedBlob.size / 1024 / 1024).toFixed(2)} MB)`,
+        100
+      );
       resultCard.classList.remove("hidden");
       generateBtn.classList.add("is-secondary");
-      generateBtn.textContent = "Regenerate .streamDeckProfile";
+      updateGenerateButtonState(true);
     } catch (err) {
       console.error(err);
       showError(`Conversion failed: ${err && err.message ? err.message : String(err)}`);
     } finally {
       isBusy = false;
-      generateBtn.disabled = !selectedFile || !videoWidth;
+      updateGenerateButtonState(Boolean(generatedBlob));
     }
   }
 
@@ -1201,16 +1579,69 @@
     if (file) handleFile(file);
   });
 
+  outputModeButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      outputModeButtons.forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      outputMode = btn.dataset.outputMode;
+      const isAlter = outputMode === "alter";
+      alterPanel.classList.toggle("hidden", !isAlter);
+      profileNameField.classList.toggle("hidden", isAlter);
+      controlsGrid.classList.toggle("single-col", isAlter);
+      returnSection.classList.toggle("hidden", isAlter);
+      syncDeckKeyStates();
+      updateGenerateButtonState();
+    });
+  });
+
+  alterDropzone.addEventListener("click", () => alterFileInput.click());
+  alterDropzone.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      alterFileInput.click();
+    }
+  });
+  alterFileInput.addEventListener("change", () => {
+    if (alterFileInput.files && alterFileInput.files[0]) {
+      handleAlterArchive(alterFileInput.files[0]);
+    }
+  });
+  ["dragenter", "dragover"].forEach((evt) => {
+    alterDropzone.addEventListener(evt, (e) => {
+      e.preventDefault();
+      alterDropzone.classList.add("dragover");
+    });
+  });
+  ["dragleave", "drop"].forEach((evt) => {
+    alterDropzone.addEventListener(evt, (e) => {
+      e.preventDefault();
+      alterDropzone.classList.remove("dragover");
+    });
+  });
+  alterDropzone.addEventListener("drop", (e) => {
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (file) handleAlterArchive(file);
+  });
+
+  alterProfileSelect.addEventListener("change", () => {
+    const chosen = alterProfiles.find((p) => p.id === alterProfileSelect.value);
+    if (chosen) populateAlterPages(chosen);
+  });
+
+  alterPageSelect.addEventListener("change", () => {
+    if (!selectedAlterProfile) return;
+    const chosen = selectedAlterProfile.pages.find((p) => p.id === alterPageSelect.value);
+    if (chosen) {
+      selectedAlterPage = chosen;
+      updateAlterStatus();
+      syncDeckKeyStates();
+      updateGenerateButtonState();
+    }
+  });
+
   modelButtons.forEach((btn) => {
     btn.addEventListener("click", () => {
-      modelButtons.forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      selectedModel = btn.dataset.model;
-      drawGridOverlay();
-      if (videoWidth && videoHeight) {
-        rebuildDeckPreviewGrid();
-        renderDeckPreviewFrame();
-      }
+      setSelectedModel(btn.dataset.model);
     });
   });
 
