@@ -43,6 +43,10 @@
   const targetPageInput = document.getElementById("target-page-input");
   const gapInput = document.getElementById("gap-input");
   const gapValue = document.getElementById("gap-value");
+  const zoomInput = document.getElementById("zoom-input");
+  const zoomValue = document.getElementById("zoom-value");
+  const resetCropBtn = document.getElementById("reset-crop-btn");
+  const deckChassis = document.getElementById("deck-chassis");
   const deckPreviewSection = document.getElementById("deck-preview-section");
   const deckGrid = document.getElementById("deck-grid");
   const playPauseBtn = document.getElementById("play-pause-btn");
@@ -72,6 +76,14 @@
   let discoveredProfiles = [];
   let deckKeyCanvases = [];
   let previewRafId = null;
+  let cropZoom = 1;
+  let panX = 0; // -1 to 1 normalized within available pan room
+  let panY = 0; // -1 to 1 normalized within available pan room
+  let isDraggingDeck = false;
+  let dragStartX = 0;
+  let dragStartY = 0;
+  let dragStartPanX = 0;
+  let dragStartPanY = 0;
   let ffmpeg = null;
   let isBusy = false;
   let generatedBlob = null;
@@ -120,6 +132,18 @@
     return isImageFile ? imagePreview : videoPreview;
   }
 
+  function getCropViewport() {
+    const viewW = videoWidth / cropZoom;
+    const viewH = videoHeight / cropZoom;
+    const maxPanX = (videoWidth - viewW) / 2;
+    const maxPanY = (videoHeight - viewH) / 2;
+    const clampedPanX = Math.max(-1, Math.min(1, panX));
+    const clampedPanY = Math.max(-1, Math.min(1, panY));
+    const viewX = maxPanX * (1 + clampedPanX);
+    const viewY = maxPanY * (1 + clampedPanY);
+    return { viewX, viewY, viewW, viewH };
+  }
+
   function drawGridOverlay() {
     if (!videoWidth || !videoHeight) return;
     const rect = getActivePreviewEl().getBoundingClientRect();
@@ -136,19 +160,24 @@
 
     const { cols, rows } = MODELS[selectedModel];
     const gapFraction = Number(gapInput.value) / 100;
-    const cellW = w / cols;
-    const cellH = h / rows;
+    const { viewX, viewY, viewW, viewH } = getCropViewport();
+    const scaleX = w / videoWidth;
+    const scaleY = h / videoHeight;
+    const cellW = (viewW / cols) * scaleX;
+    const cellH = (viewH / rows) * scaleY;
+    const offsetX = viewX * scaleX;
+    const offsetY = viewY * scaleY;
     const skipW = cellW * gapFraction;
     const skipH = cellH * gapFraction;
 
-    // Darken bezel margins outside each cropped key area
-    ctx.fillStyle = "rgba(12, 14, 20, 0.55)";
+    // Darken bezel margins and cropped-out area outside each key
+    ctx.fillStyle = "rgba(12, 14, 20, 0.58)";
     ctx.beginPath();
     ctx.rect(0, 0, w, h);
     for (let i = 0; i < cols; i++) {
       for (let j = 0; j < rows; j++) {
-        const x = i * cellW + skipW;
-        const y = j * cellH + skipH;
+        const x = offsetX + i * cellW + skipW;
+        const y = offsetY + j * cellH + skipH;
         const cw = cellW - 2 * skipW;
         const ch = cellH - 2 * skipH;
         ctx.rect(x, y, cw, ch);
@@ -161,8 +190,8 @@
     ctx.lineWidth = Math.max(1, 1.5 * dpr);
     for (let i = 0; i < cols; i++) {
       for (let j = 0; j < rows; j++) {
-        const x = i * cellW + skipW;
-        const y = j * cellH + skipH;
+        const x = offsetX + i * cellW + skipW;
+        const y = offsetY + j * cellH + skipH;
         const cw = cellW - 2 * skipW;
         const ch = cellH - 2 * skipH;
         ctx.strokeRect(x, y, cw, ch);
@@ -212,16 +241,17 @@
     if (isImageFile && !imagePreview.complete) return;
     const { cols, rows } = MODELS[selectedModel];
     const gapFraction = Number(gapInput.value) / 100;
-    const cellWidth = Math.floor(videoWidth / cols);
-    const cellHeight = Math.floor(videoHeight / rows);
-    const skipWidth = Math.floor(cellWidth * gapFraction);
-    const skipHeight = Math.floor(cellHeight * gapFraction);
+    const { viewX, viewY, viewW, viewH } = getCropViewport();
+    const cellWidth = viewW / cols;
+    const cellHeight = viewH / rows;
+    const skipWidth = cellWidth * gapFraction;
+    const skipHeight = cellHeight * gapFraction;
     const cropWidth = Math.max(2, cellWidth - 2 * skipWidth);
     const cropHeight = Math.max(2, cellHeight - 2 * skipHeight);
 
     for (const { i, j, canvas, ctx } of deckKeyCanvases) {
-      const sx = i * cellWidth + skipWidth;
-      const sy = j * cellHeight + skipHeight;
+      const sx = viewX + i * cellWidth + skipWidth;
+      const sy = viewY + j * cellHeight + skipHeight;
       ctx.fillStyle = "#000";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
@@ -559,8 +589,9 @@
     const fps = Number(fpsInput.value);
     const quality = Number(qualityInput.value);
 
-    const cellWidth = Math.floor(videoWidth / cols);
-    const cellHeight = Math.floor(videoHeight / rows);
+    const { viewX, viewY, viewW, viewH } = getCropViewport();
+    const cellWidth = Math.floor(viewW / cols);
+    const cellHeight = Math.floor(viewH / rows);
     const skipWidth = Math.floor(cellWidth * gapFraction);
     const skipHeight = Math.floor(cellHeight * gapFraction);
     const cropWidth = Math.max(2, cellWidth - 2 * skipWidth);
@@ -593,8 +624,8 @@
       let completed = 0;
       for (let i = 0; i < cols; i++) {
         for (let j = 0; j < rows; j++) {
-          const x = i * cellWidth + skipWidth;
-          const y = j * cellHeight + skipHeight;
+          const x = Math.round(viewX + i * cellWidth + skipWidth);
+          const y = Math.round(viewY + j * cellHeight + skipHeight);
           const outputName = `segment_${i}_${j}.webp`;
 
           const pct = 8 + (completed / totalKeys) * 86;
@@ -778,6 +809,73 @@
   });
 
   loadSavedTargetProfile();
+
+  zoomInput.addEventListener("input", () => {
+    cropZoom = Number(zoomInput.value);
+    zoomValue.textContent = `${cropZoom.toFixed(1)}×`;
+    drawGridOverlay();
+    renderDeckPreviewFrame();
+  });
+
+  resetCropBtn.addEventListener("click", () => {
+    cropZoom = 1;
+    panX = 0;
+    panY = 0;
+    zoomInput.value = "1";
+    zoomValue.textContent = "1.0×";
+    drawGridOverlay();
+    renderDeckPreviewFrame();
+  });
+
+  deckChassis.addEventListener("pointerdown", (e) => {
+    if (!videoWidth || !videoHeight) return;
+    isDraggingDeck = true;
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+    dragStartPanX = panX;
+    dragStartPanY = panY;
+    deckChassis.classList.add("dragging");
+    deckChassis.setPointerCapture(e.pointerId);
+  });
+
+  deckChassis.addEventListener("pointermove", (e) => {
+    if (!isDraggingDeck || cropZoom <= 1) return;
+    const dx = e.clientX - dragStartX;
+    const dy = e.clientY - dragStartY;
+    const w = deckGrid.clientWidth || 660;
+    const h = deckGrid.clientHeight || 396;
+    const sensitivity = 2 / Math.max(0.25, cropZoom - 1);
+    panX = Math.max(-1, Math.min(1, dragStartPanX - (dx / w) * sensitivity));
+    panY = Math.max(-1, Math.min(1, dragStartPanY - (dy / h) * sensitivity));
+    drawGridOverlay();
+    renderDeckPreviewFrame();
+  });
+
+  const endDeckDrag = (e) => {
+    if (!isDraggingDeck) return;
+    isDraggingDeck = false;
+    deckChassis.classList.remove("dragging");
+    if (e && deckChassis.hasPointerCapture(e.pointerId)) {
+      deckChassis.releasePointerCapture(e.pointerId);
+    }
+  };
+  deckChassis.addEventListener("pointerup", endDeckDrag);
+  deckChassis.addEventListener("pointercancel", endDeckDrag);
+
+  deckChassis.addEventListener(
+    "wheel",
+    (e) => {
+      if (!videoWidth || !videoHeight) return;
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.1 : -0.1;
+      cropZoom = Math.max(1, Math.min(4, Math.round((cropZoom + delta) * 20) / 20));
+      zoomInput.value = String(cropZoom);
+      zoomValue.textContent = `${cropZoom.toFixed(1)}×`;
+      drawGridOverlay();
+      renderDeckPreviewFrame();
+    },
+    { passive: false }
+  );
 
   gapInput.addEventListener("input", () => {
     gapValue.textContent = `${gapInput.value}%`;
