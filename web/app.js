@@ -355,11 +355,16 @@
     const inName = `preview_in.${getExtension(file.name) || "bin"}`;
     const outName = "preview_out.mp4";
     await ff.writeFile(inName, await fetchFile(file));
-    setStatus("Your browser can't play this video; converting a preview with ffmpeg…", 50);
+    setStatus("Your browser can't play this video; converting a preview with ffmpeg…", 5);
+    const onProgress = ({ progress }) => {
+      if (progress >= 0 && progress <= 1) setStatus("Converting preview with ffmpeg…", 5 + progress * 90);
+    };
+    ff.on("progress", onProgress);
     await ff.exec([
       "-i", inName, "-an", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28",
       "-pix_fmt", "yuv420p", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-movflags", "+faststart", "-y", outName,
     ]);
+    ff.off("progress", onProgress);
     const data = await ff.readFile(outName);
     await ff.deleteFile(inName).catch(() => {});
     await ff.deleteFile(outName).catch(() => {});
@@ -405,22 +410,27 @@
       fileDimsEl.textContent = `${videoWidth} × ${videoHeight} px`;
     };
 
+    let handled = false;
     videoPreview.onloadeddata = () => {
-      if (token !== previewToken) return;
+      if (token !== previewToken || handled) return;
+      handled = true;
       if (!isFallback) {
         // Wait for a decoded frame, then check it isn't all black.
+        // Safari may never fire the frame callback, so also use a timeout.
+        let done = false;
         const check = () => {
-          if (token !== previewToken) return;
+          if (done || token !== previewToken) return;
+          done = true;
+          videoPreview.pause();
           if (frameLooksBlack()) return fallbackVideoPreview(file);
           startPreview();
         };
+        videoPreview.muted = true;
+        videoPreview.play().catch(() => {});
         if (videoPreview.requestVideoFrameCallback) {
-          videoPreview.muted = true;
-          videoPreview.play().catch(() => {});
-          videoPreview.requestVideoFrameCallback(() => { videoPreview.pause(); check(); });
-        } else {
-          setTimeout(check, 200);
+          videoPreview.requestVideoFrameCallback(check);
         }
+        setTimeout(check, 1500);
       } else {
         startPreview();
       }
