@@ -49,9 +49,9 @@ height=$(echo "$video_info" | cut -d ',' -f 2)
 cell_width=$((width / streamDeckX))
 cell_height=$((height / streamDeckY))
 
-# Calculate 10% of cell width and height
-skip_width=$((cell_width / 10))
-skip_height=$((cell_height / 10))
+# Calculate 12.5% of cell width and height (calibrated to Stream Deck bezel ratio)
+skip_width=$((cell_width / 8))
+skip_height=$((cell_height / 8))
 
 # Loop through grid cells
 for i in $(seq 0 $((streamDeckX - 1))); do
