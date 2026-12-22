@@ -170,6 +170,19 @@
     }
   }
 
+  function updateDeckGridGap() {
+    const { cols } = MODELS[selectedModel];
+    const g = Math.min(0.45, Math.max(0, Number(gapInput.value) / 100));
+    const gapRatio = (2 * g) / (1 - 2 * g);
+    const totalUnits = cols + (cols - 1) * gapRatio;
+    const gapPct = totalUnits > 0 ? (gapRatio / totalUnits) * 100 : 0;
+    // Set both column-gap and row-gap via a single computed pixel value based on container width
+    const gridWidth = deckGrid.clientWidth || 660;
+    const gapPx = (gapPct / 100) * gridWidth;
+    deckGrid.style.columnGap = `${gapPx}px`;
+    deckGrid.style.rowGap = `${gapPx}px`;
+  }
+
   function rebuildDeckPreviewGrid() {
     const { cols, rows } = MODELS[selectedModel];
     deckGrid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
@@ -188,6 +201,7 @@
         deckKeyCanvases.push({ i, j, canvas, ctx: canvas.getContext("2d") });
       }
     }
+    updateDeckGridGap();
   }
 
   function renderDeckPreviewFrame() {
@@ -758,6 +772,7 @@
   gapInput.addEventListener("input", () => {
     gapValue.textContent = `${gapInput.value}%`;
     drawGridOverlay();
+    updateDeckGridGap();
     renderDeckPreviewFrame();
   });
 
@@ -779,7 +794,10 @@
     qualityValue.textContent = qualityInput.value;
   });
 
-  window.addEventListener("resize", drawGridOverlay);
+  window.addEventListener("resize", () => {
+    drawGridOverlay();
+    updateDeckGridGap();
+  });
   generateBtn.addEventListener("click", generateProfile);
   downloadBtn.addEventListener("click", triggerDownload);
 })();
