@@ -24,6 +24,7 @@
   const dropzonePrompt = document.getElementById("dropzone-prompt");
   const previewWrapper = document.getElementById("preview-wrapper");
   const videoPreview = document.getElementById("video-preview");
+  const imagePreview = document.getElementById("image-preview");
   const gridOverlay = document.getElementById("grid-overlay");
   const fileNameEl = document.getElementById("file-name");
   const fileDimsEl = document.getElementById("file-dims");
@@ -62,6 +63,7 @@
 
   const STORAGE_KEY = "sd-screensaver-target-profile";
   let selectedFile = null;
+  let isImageFile = false;
   let videoWidth = 0;
   let videoHeight = 0;
   let videoObjectUrl = null;
@@ -114,9 +116,13 @@
     tileObjectUrls = [];
   }
 
+  function getActivePreviewEl() {
+    return isImageFile ? imagePreview : videoPreview;
+  }
+
   function drawGridOverlay() {
     if (!videoWidth || !videoHeight) return;
-    const rect = videoPreview.getBoundingClientRect();
+    const rect = getActivePreviewEl().getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
     const w = Math.max(1, Math.round(rect.width * dpr));
     const h = Math.max(1, Math.round(rect.height * dpr));
@@ -185,7 +191,10 @@
   }
 
   function renderDeckPreviewFrame() {
-    if (!videoWidth || !videoHeight || videoPreview.readyState < 2) return;
+    if (!videoWidth || !videoHeight) return;
+    const sourceEl = getActivePreviewEl();
+    if (!isImageFile && videoPreview.readyState < 2) return;
+    if (isImageFile && !imagePreview.complete) return;
     const { cols, rows } = MODELS[selectedModel];
     const gapFraction = Number(gapInput.value) / 100;
     const cellWidth = Math.floor(videoWidth / cols);
@@ -198,7 +207,7 @@
     for (const { i, j, canvas, ctx } of deckKeyCanvases) {
       const sx = i * cellWidth + skipWidth;
       const sy = j * cellHeight + skipHeight;
-      ctx.drawImage(videoPreview, sx, sy, cropWidth, cropHeight, 0, 0, canvas.width, canvas.height);
+      ctx.drawImage(sourceEl, sx, sy, cropWidth, cropHeight, 0, 0, canvas.width, canvas.height);
     }
   }
 
@@ -225,15 +234,21 @@
     return name.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").trim() || "screensaver";
   }
 
+  function isImageUpload(file) {
+    if (file.type && file.type.startsWith("image/")) return true;
+    const ext = getExtension(file.name);
+    return ["gif", "png", "jpg", "jpeg", "webp", "bmp"].includes(ext);
+  }
+
   function handleFile(file) {
     if (!file) return;
     clearError();
     resultCard.classList.add("hidden");
     selectedFile = file;
+    isImageFile = isImageUpload(file);
 
     if (videoObjectUrl) URL.revokeObjectURL(videoObjectUrl);
     videoObjectUrl = URL.createObjectURL(file);
-    videoPreview.src = videoObjectUrl;
 
     fileNameEl.textContent = file.name;
     fileDimsEl.textContent = "Loading metadata…";
@@ -244,28 +259,68 @@
     dropzone.classList.add("has-file");
     generateBtn.disabled = true;
 
-    videoPreview.onloadedmetadata = () => {
-      videoWidth = videoPreview.videoWidth;
-      videoHeight = videoPreview.videoHeight;
-      if (!videoWidth || !videoHeight) {
-        fileDimsEl.textContent = "Could not read video dimensions";
-        showError("This file does not appear to be a readable video in your browser.");
-        return;
-      }
-      fileDimsEl.textContent = `${videoWidth} × ${videoHeight} px`;
-      generateBtn.disabled = false;
-      deckPreviewSection.classList.remove("hidden");
-      rebuildDeckPreviewGrid();
-      videoPreview.play().catch(() => {});
-      playPauseBtn.textContent = "Pause";
-      requestAnimationFrame(drawGridOverlay);
-      startDeckPreviewLoop();
-    };
+    if (isImageFile) {
+      videoPreview.pause();
+      videoPreview.removeAttribute("src");
+      videoPreview.classList.add("hidden");
+      imagePreview.classList.remove("hidden");
+      playPauseBtn.classList.add("hidden");
 
-    videoPreview.onerror = () => {
-      fileDimsEl.textContent = "Preview unavailable";
-      showError("Your browser could not decode this video format to preview it.");
-    };
+      imagePreview.onload = () => {
+        videoWidth = imagePreview.naturalWidth;
+        videoHeight = imagePreview.naturalHeight;
+        if (!videoWidth || !videoHeight) {
+          fileDimsEl.textContent = "Could not read image dimensions";
+          showError("This file does not appear to be a readable image in your browser.");
+          return;
+        }
+        fileDimsEl.textContent = `${videoWidth} × ${videoHeight} px`;
+        generateBtn.disabled = false;
+        deckPreviewSection.classList.remove("hidden");
+        rebuildDeckPreviewGrid();
+        drawGridOverlay();
+        renderDeckPreviewFrame();
+        startDeckPreviewLoop();
+      };
+
+      imagePreview.onerror = () => {
+        fileDimsEl.textContent = "Preview unavailable";
+        showError("Your browser could not decode this image format to preview it.");
+      };
+
+      imagePreview.src = videoObjectUrl;
+    } else {
+      imagePreview.removeAttribute("src");
+      imagePreview.classList.add("hidden");
+      videoPreview.classList.remove("hidden");
+      playPauseBtn.classList.remove("hidden");
+
+      videoPreview.onloadedmetadata = () => {
+        videoWidth = videoPreview.videoWidth;
+        videoHeight = videoPreview.videoHeight;
+        if (!videoWidth || !videoHeight) {
+          fileDimsEl.textContent = "Could not read video dimensions";
+          showError("This file does not appear to be a readable video in your browser.");
+          return;
+        }
+        fileDimsEl.textContent = `${videoWidth} × ${videoHeight} px`;
+        generateBtn.disabled = false;
+        deckPreviewSection.classList.remove("hidden");
+        rebuildDeckPreviewGrid();
+        drawGridOverlay();
+        renderDeckPreviewFrame();
+        videoPreview.play().catch(() => {});
+        playPauseBtn.textContent = "Pause";
+        startDeckPreviewLoop();
+      };
+
+      videoPreview.onerror = () => {
+        fileDimsEl.textContent = "Preview unavailable";
+        showError("Your browser could not decode this video format to preview it.");
+      };
+
+      videoPreview.src = videoObjectUrl;
+    }
   }
 
   function buildRootManifest(profileName) {

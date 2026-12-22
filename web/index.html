@@ -22,7 +22,7 @@
 
       <section class="card">
         <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Choose a video file">
-          <input id="file-input" type="file" accept="video/*,.mkv,.avi,.mov,.webm,.mp4,.gif" hidden />
+          <input id="file-input" type="file" accept="video/*,image/gif,image/png,image/jpeg,image/webp,.mkv,.avi,.mov,.webm,.mp4,.gif,.png" hidden />
           <div id="dropzone-prompt" class="dropzone-prompt">
             <svg class="upload-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -35,6 +35,7 @@
           <div id="preview-wrapper" class="preview-wrapper hidden">
             <div class="preview-stage">
               <video id="video-preview" muted loop playsinline></video>
+              <img id="image-preview" class="hidden" alt="Preview" />
               <canvas id="grid-overlay"></canvas>
             </div>
             <div class="file-meta">
@@ -182,9 +183,6 @@
           <a href="https://stuk.github.io/jszip/" target="_blank" rel="noopener">JSZip</a>.
           Open source (MIT) &middot;
           <a href="https://github.com/illixion/StreamDeck-Animated-Screensaver" target="_blank" rel="noopener">GitHub</a>
-        </p>
-        <p class="tip">
-          Tip: Pressing any key while the screensaver is active switches to the next profile, so place it last in your profile list.
         </p>
       </footer>
     </main>

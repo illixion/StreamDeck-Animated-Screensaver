@@ -142,7 +142,8 @@ code {
   line-height: 0;
 }
 
-#video-preview {
+#video-preview,
+#image-preview {
   display: block;
   max-width: 100%;
   max-height: 320px;
