@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Stream Deck Animated Screensaver Generator</title>
     <link rel="stylesheet" href="style.css" />
-    <!-- Single-threaded ffmpeg.wasm + JSZip (no COOP/COEP headers required) -->
-    <script src="https://unpkg.com/@ffmpeg/ffmpeg@0.12.10/dist/umd/ffmpeg.js"></script>
-    <script src="https://unpkg.com/@ffmpeg/util@0.12.1/dist/umd/index.js"></script>
+    <!-- Single-threaded ffmpeg.wasm (same-origin worker wrapper) + JSZip (no COOP/COEP headers required) -->
+    <script src="vendor/ffmpeg.js"></script>
+    <script src="vendor/ffmpeg-util.js"></script>
     <script src="https://unpkg.com/jszip@3.10.1/dist/jszip.min.js"></script>
   </head>
   <body>
