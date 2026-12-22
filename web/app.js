@@ -72,6 +72,7 @@
   let videoWidth = 0;
   let videoHeight = 0;
   let videoObjectUrl = null;
+  let previewObjectUrl = null;
   let selectedModel = "standard";
   let targetMode = "next";
   let discoveredProfiles = [];
@@ -306,6 +307,131 @@
     return ["gif", "png", "jpg", "jpeg", "webp", "bmp"].includes(ext);
   }
 
+  // ---- Video preview loading, with ffmpeg.wasm fallback -------------------
+
+  function browserMayPlay(file) {
+    const type = file.type || "";
+    if (type && !videoPreview.canPlayType(type)) return false;
+    return true;
+  }
+
+  // Safari can report metadata for WebM yet render only black frames.
+  function frameLooksBlack() {
+    try {
+      const c = document.createElement("canvas");
+      c.width = c.height = 16;
+      const cx = c.getContext("2d", { willReadFrequently: true });
+      cx.drawImage(videoPreview, 0, 0, 16, 16);
+      const d = cx.getImageData(0, 0, 16, 16).data;
+      for (let k = 0; k < d.length; k += 4) {
+        if (d[k] > 8 || d[k + 1] > 8 || d[k + 2] > 8) return false;
+      }
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  // Re-encode to H.264 MP4 with ffmpeg.wasm so any browser can preview it.
+  async function transcodeForPreview(file, token) {
+    const ff = await ensureFFmpeg();
+    const { fetchFile } = window.FFmpegUtil;
+    const inName = `preview_in.${getExtension(file.name) || "bin"}`;
+    const outName = "preview_out.mp4";
+    await ff.writeFile(inName, await fetchFile(file));
+    setStatus("Your browser can't play this video; converting a preview with ffmpeg…", 50);
+    await ff.exec([
+      "-i", inName, "-an", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28",
+      "-pix_fmt", "yuv420p", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-movflags", "+faststart", "-y", outName,
+    ]);
+    const data = await ff.readFile(outName);
+    await ff.deleteFile(inName).catch(() => {});
+    await ff.deleteFile(outName).catch(() => {});
+    if (token !== previewToken) return null;
+    return URL.createObjectURL(new Blob([data.buffer], { type: "video/mp4" }));
+  }
+
+  let previewToken = 0;
+
+  async function fallbackVideoPreview(file) {
+    const token = ++previewToken;
+    fileDimsEl.textContent = "Converting preview with ffmpeg…";
+    try {
+      const url = await transcodeForPreview(file, token);
+      if (!url) return;
+      loadVideoPreview(file, url, true);
+    } catch (err) {
+      console.error(err);
+      fileDimsEl.textContent = "Preview unavailable";
+      showError(`Could not decode this video, even with ffmpeg: ${err && err.message ? err.message : err}`);
+    }
+  }
+
+  function loadVideoPreview(file, url, isFallback) {
+    const token = isFallback ? previewToken : ++previewToken;
+    if (isFallback) {
+      if (previewObjectUrl) URL.revokeObjectURL(previewObjectUrl);
+      previewObjectUrl = url;
+    } else if (!browserMayPlay(file)) {
+      fallbackVideoPreview(file);
+      return;
+    }
+
+    videoPreview.onloadedmetadata = () => {
+      videoWidth = videoPreview.videoWidth;
+      videoHeight = videoPreview.videoHeight;
+      if (!videoWidth || !videoHeight) {
+        if (!isFallback) return fallbackVideoPreview(file);
+        fileDimsEl.textContent = "Could not read video dimensions";
+        showError("This file does not appear to be a readable video.");
+        return;
+      }
+      fileDimsEl.textContent = `${videoWidth} × ${videoHeight} px`;
+    };
+
+    videoPreview.onloadeddata = () => {
+      if (token !== previewToken) return;
+      if (!isFallback) {
+        // Wait for a decoded frame, then check it isn't all black.
+        const check = () => {
+          if (token !== previewToken) return;
+          if (frameLooksBlack()) return fallbackVideoPreview(file);
+          startPreview();
+        };
+        if (videoPreview.requestVideoFrameCallback) {
+          videoPreview.muted = true;
+          videoPreview.play().catch(() => {});
+          videoPreview.requestVideoFrameCallback(() => { videoPreview.pause(); check(); });
+        } else {
+          setTimeout(check, 200);
+        }
+      } else {
+        startPreview();
+      }
+    };
+
+    videoPreview.onerror = () => {
+      if (!isFallback) return fallbackVideoPreview(file);
+      fileDimsEl.textContent = "Preview unavailable";
+      showError("Your browser could not decode this video format to preview it.");
+    };
+
+    videoPreview.src = url;
+  }
+
+  function startPreview() {
+    generateBtn.disabled = false;
+    statusArea.classList.add("hidden");
+    deckPreviewSection.classList.remove("hidden");
+    rebuildDeckPreviewGrid();
+    drawGridOverlay();
+    renderDeckPreviewFrame();
+    videoPreview.currentTime = 0;
+    videoPreview.play().catch(() => {});
+    playPauseBtn.textContent = "Pause";
+    startDeckPreviewLoop();
+  }
+
   function handleFile(file) {
     if (!file) return;
     clearError();
@@ -363,31 +489,7 @@
       videoPreview.classList.remove("hidden");
       playPauseBtn.classList.remove("hidden");
 
-      videoPreview.onloadedmetadata = () => {
-        videoWidth = videoPreview.videoWidth;
-        videoHeight = videoPreview.videoHeight;
-        if (!videoWidth || !videoHeight) {
-          fileDimsEl.textContent = "Could not read video dimensions";
-          showError("This file does not appear to be a readable video in your browser.");
-          return;
-        }
-        fileDimsEl.textContent = `${videoWidth} × ${videoHeight} px`;
-        generateBtn.disabled = false;
-        deckPreviewSection.classList.remove("hidden");
-        rebuildDeckPreviewGrid();
-        drawGridOverlay();
-        renderDeckPreviewFrame();
-        videoPreview.play().catch(() => {});
-        playPauseBtn.textContent = "Pause";
-        startDeckPreviewLoop();
-      };
-
-      videoPreview.onerror = () => {
-        fileDimsEl.textContent = "Preview unavailable";
-        showError("Your browser could not decode this video format to preview it.");
-      };
-
-      videoPreview.src = videoObjectUrl;
+      loadVideoPreview(file, videoObjectUrl, false);
     }
   }
 
