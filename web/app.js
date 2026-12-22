@@ -29,7 +29,16 @@
   const fileDimsEl = document.getElementById("file-dims");
   const changeFileBtn = document.getElementById("change-file-btn");
   const profileNameInput = document.getElementById("profile-name");
-  const modelButtons = document.querySelectorAll(".seg-btn");
+  const modelButtons = document.querySelectorAll("[data-model]");
+  const targetModeButtons = document.querySelectorAll("[data-target-mode]");
+  const targetProfilePanel = document.getElementById("target-profile-panel");
+  const targetDropzone = document.getElementById("target-dropzone");
+  const targetFileInput = document.getElementById("target-file-input");
+  const targetPickerRow = document.getElementById("target-picker-row");
+  const targetProfileSelect = document.getElementById("target-profile-select");
+  const targetStatus = document.getElementById("target-status");
+  const targetUuidInput = document.getElementById("target-uuid-input");
+  const targetPageInput = document.getElementById("target-page-input");
   const gapInput = document.getElementById("gap-input");
   const gapValue = document.getElementById("gap-value");
   const fpsInput = document.getElementById("fps-input");
@@ -47,11 +56,14 @@
   const tileGrid = document.getElementById("tile-grid");
   const downloadBtn = document.getElementById("download-btn");
 
+  const STORAGE_KEY = "sd-screensaver-target-profile";
   let selectedFile = null;
   let videoWidth = 0;
   let videoHeight = 0;
   let videoObjectUrl = null;
   let selectedModel = "standard";
+  let targetMode = "next";
+  let discoveredProfiles = [];
   let ffmpeg = null;
   let isBusy = false;
   let generatedBlob = null;
@@ -218,7 +230,7 @@
     );
   }
 
-  function buildPageManifest(cols, rows) {
+  function buildPageManifest(cols, rows, targetProfileUUID, targetPageIndex) {
     const actions = {};
     for (let i = 0; i < cols; i++) {
       for (let j = 0; j < rows; j++) {
@@ -228,8 +240,8 @@
           Name: "Switch Profile",
           Settings: {
             DeviceUUID: "",
-            PageIndex: 1,
-            ProfileUUID: "",
+            PageIndex: targetPageIndex,
+            ProfileUUID: targetProfileUUID,
           },
           State: 0,
           States: [
@@ -279,6 +291,109 @@
     return ffmpeg;
   }
 
+  function saveTargetProfile(profileUUID, label, pageIndex) {
+    try {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ profileUUID, label: label || "", pageIndex })
+      );
+    } catch {
+      // Ignore storage quota/privacy errors
+    }
+  }
+
+  function loadSavedTargetProfile() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (saved && saved.profileUUID) {
+        targetUuidInput.value = saved.profileUUID;
+        targetPageInput.value = Number.isFinite(saved.pageIndex) ? saved.pageIndex : 1;
+        const labelText = saved.label ? `${saved.label} (${saved.profileUUID})` : saved.profileUUID;
+        targetStatus.textContent = `Remembered: ${labelText}`;
+        targetStatus.classList.remove("hidden");
+      }
+    } catch {
+      // Ignore malformed storage
+    }
+  }
+
+  function applySelectedProfile(profile) {
+    if (!profile) return;
+    targetUuidInput.value = profile.id;
+    targetStatus.textContent = `Selected: ${profile.name} (${profile.id})`;
+    targetStatus.classList.remove("hidden");
+    saveTargetProfile(profile.id, profile.name, Number(targetPageInput.value) || 1);
+  }
+
+  async function handleTargetArchive(file) {
+    if (!file) return;
+    clearError();
+    targetPickerRow.classList.add("hidden");
+    targetStatus.classList.add("hidden");
+    discoveredProfiles = [];
+
+    try {
+      const zip = await JSZip.loadAsync(file);
+      const manifestRegex = /(?:^|\/)([0-9A-Fa-f-]{8,})\.sdProfile\/manifest\.json$/;
+      const found = [];
+
+      const entries = Object.keys(zip.files).filter((path) => manifestRegex.test(path));
+      for (const path of entries) {
+        const match = path.match(manifestRegex);
+        if (!match) continue;
+        const rawId = match[1].toLowerCase();
+        if (found.some((p) => p.id === rawId)) continue;
+
+        let name = rawId;
+        try {
+          const text = await zip.files[path].async("string");
+          const parsed = JSON.parse(text);
+          if (parsed && typeof parsed.Name === "string" && parsed.Name.trim()) {
+            name = parsed.Name.trim();
+          }
+        } catch {
+          // Keep UUID as fallback display name
+        }
+
+        found.push({ id: rawId, name });
+      }
+
+      if (found.length === 0) {
+        showError(
+          "No .sdProfile folders were found inside that file. Export a profile or backup from Elgato Stream Deck."
+        );
+        return;
+      }
+
+      // Sort with "Default Profile" first, then alphabetically
+      found.sort((a, b) => {
+        const aDef = a.name.toLowerCase() === "default profile" ? 0 : 1;
+        const bDef = b.name.toLowerCase() === "default profile" ? 0 : 1;
+        return aDef - bDef || a.name.localeCompare(b.name);
+      });
+
+      discoveredProfiles = found;
+
+      if (found.length === 1) {
+        applySelectedProfile(found[0]);
+      } else {
+        targetProfileSelect.innerHTML = "";
+        for (const profile of found) {
+          const opt = document.createElement("option");
+          opt.value = profile.id;
+          opt.textContent = `${profile.name} (${profile.id.slice(0, 8)}…)`;
+          targetProfileSelect.appendChild(opt);
+        }
+        targetPickerRow.classList.remove("hidden");
+        applySelectedProfile(found[0]);
+      }
+    } catch (err) {
+      showError(`Could not read Stream Deck archive: ${err && err.message ? err.message : String(err)}`);
+    }
+  }
+
   async function generateProfile() {
     if (!selectedFile || isBusy) return;
     isBusy = true;
@@ -290,7 +405,18 @@
     generateBtn.disabled = true;
 
     const model = MODELS[selectedModel];
-    const { cols, rows, templateId } = model;
+    const { cols, rows } = model;
+    const profileFolderId = uuid().toUpperCase();
+    const targetProfileUUID =
+      targetMode === "specific" ? targetUuidInput.value.trim().toLowerCase() : "";
+    const targetPageIndex =
+      targetMode === "specific" ? Math.max(0, Number(targetPageInput.value) || 0) : 1;
+
+    if (targetMode === "specific" && targetProfileUUID) {
+      const selectedObj = discoveredProfiles.find((p) => p.id === targetProfileUUID);
+      saveTargetProfile(targetProfileUUID, selectedObj ? selectedObj.name : "", targetPageIndex);
+    }
+
     const totalKeys = cols * rows;
     const profileName = sanitizeFilename(profileNameInput.value || stripExtension(selectedFile.name));
     const gapFraction = Number(gapInput.value) / 100;
@@ -315,12 +441,15 @@
       await ff.writeFile(inputName, await fetchFile(selectedFile));
 
       const zip = new JSZip();
-      const sdProfileRoot = `${templateId}.sdProfile`;
+      const sdProfileRoot = `${profileFolderId}.sdProfile`;
       const profileDir = `${sdProfileRoot}/Profiles/${PROFILE_DIR_ID}`;
       const imagesDir = `${profileDir}/Images`;
 
       zip.file(`${sdProfileRoot}/manifest.json`, buildRootManifest(profileName));
-      zip.file(`${profileDir}/manifest.json`, buildPageManifest(cols, rows));
+      zip.file(
+        `${profileDir}/manifest.json`,
+        buildPageManifest(cols, rows, targetProfileUUID, targetPageIndex)
+      );
 
       tileGrid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
       const tileElements = [];
@@ -453,6 +582,61 @@
       drawGridOverlay();
     });
   });
+
+  targetModeButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      targetModeButtons.forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      targetMode = btn.dataset.targetMode;
+      targetProfilePanel.classList.toggle("hidden", targetMode !== "specific");
+    });
+  });
+
+  targetDropzone.addEventListener("click", () => targetFileInput.click());
+  targetDropzone.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      targetFileInput.click();
+    }
+  });
+  targetFileInput.addEventListener("change", () => {
+    if (targetFileInput.files && targetFileInput.files[0]) {
+      handleTargetArchive(targetFileInput.files[0]);
+    }
+  });
+  ["dragenter", "dragover"].forEach((evt) => {
+    targetDropzone.addEventListener(evt, (e) => {
+      e.preventDefault();
+      targetDropzone.classList.add("dragover");
+    });
+  });
+  ["dragleave", "drop"].forEach((evt) => {
+    targetDropzone.addEventListener(evt, (e) => {
+      e.preventDefault();
+      targetDropzone.classList.remove("dragover");
+    });
+  });
+  targetDropzone.addEventListener("drop", (e) => {
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (file) handleTargetArchive(file);
+  });
+
+  targetProfileSelect.addEventListener("change", () => {
+    const chosen = discoveredProfiles.find((p) => p.id === targetProfileSelect.value);
+    if (chosen) applySelectedProfile(chosen);
+  });
+
+  targetUuidInput.addEventListener("change", () => {
+    const val = targetUuidInput.value.trim().toLowerCase();
+    if (val) saveTargetProfile(val, "", Number(targetPageInput.value) || 1);
+  });
+
+  targetPageInput.addEventListener("change", () => {
+    const val = targetUuidInput.value.trim().toLowerCase();
+    if (val) saveTargetProfile(val, "", Number(targetPageInput.value) || 1);
+  });
+
+  loadSavedTargetProfile();
 
   gapInput.addEventListener("input", () => {
     gapValue.textContent = `${gapInput.value}%`;

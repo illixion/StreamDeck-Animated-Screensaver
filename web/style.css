@@ -208,8 +208,82 @@ code {
   transition: border-color 0.15s ease;
 }
 
-.field input[type="text"]:focus {
+.field input[type="text"]:focus,
+.field input[type="number"]:focus,
+.select-input:focus {
   border-color: var(--accent);
+}
+
+.field input[type="number"],
+.select-input {
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 14px;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.return-section {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.target-profile-panel {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.target-dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 1.5px dashed var(--border);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.015);
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.target-dropzone:hover,
+.target-dropzone.dragover {
+  border-color: var(--accent);
+  background: rgba(108, 140, 255, 0.06);
+}
+
+.target-dropzone .drop-title {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.target-status {
+  font-size: 13px;
+  color: var(--success);
+  background: rgba(69, 212, 154, 0.1);
+  border: 1px solid rgba(69, 212, 154, 0.3);
+  border-radius: 8px;
+  padding: 8px 12px;
+}
+
+.target-manual-grid {
+  display: grid;
+  grid-template-columns: 1fr 110px;
+  gap: 12px;
+}
+
+@media (max-width: 560px) {
+  .target-manual-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .segmented {

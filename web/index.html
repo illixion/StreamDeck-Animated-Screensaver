@@ -66,6 +66,48 @@
           </div>
         </div>
 
+        <div class="return-section">
+          <div class="field">
+            <label>When any key is pressed</label>
+            <div class="segmented" role="group" aria-label="Key press behavior">
+              <button type="button" class="seg-btn active" data-target-mode="next">
+                <strong>Next profile</strong>
+                <span>Default behavior</span>
+              </button>
+              <button type="button" class="seg-btn" data-target-mode="specific">
+                <strong>Return to profile</strong>
+                <span>Recommended for multiple</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="target-profile-panel" class="target-profile-panel hidden">
+            <div id="target-dropzone" class="target-dropzone" tabindex="0" role="button" aria-label="Import Stream Deck profile or backup">
+              <input id="target-file-input" type="file" accept=".streamDeckProfile,.streamDeckProfilesBackup,.zip" hidden />
+              <span class="drop-title">Drop any exported <code>.streamDeckProfile</code> or <code>.streamDeckProfilesBackup</code>, or <span class="link-text">browse</span></span>
+              <span class="drop-hint">No special button needed &mdash; we read the profile ID directly from the archive.</span>
+            </div>
+
+            <div id="target-picker-row" class="field hidden">
+              <label for="target-profile-select">Choose target profile</label>
+              <select id="target-profile-select" class="select-input"></select>
+            </div>
+
+            <div id="target-status" class="target-status hidden"></div>
+
+            <div class="target-manual-grid">
+              <div class="field">
+                <label for="target-uuid-input">Target Profile UUID</label>
+                <input id="target-uuid-input" type="text" placeholder="e.g. c7e6cbd6-e201-4046-8a5d-c8ff2cb01d6e" autocomplete="off" />
+              </div>
+              <div class="field field-page">
+                <label for="target-page-input">Page Index</label>
+                <input id="target-page-input" type="number" min="0" value="1" />
+              </div>
+            </div>
+          </div>
+        </div>
+
         <details class="advanced">
           <summary>Advanced settings</summary>
           <div class="advanced-grid">
