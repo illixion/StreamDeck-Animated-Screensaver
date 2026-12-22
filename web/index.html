@@ -134,6 +134,22 @@
           </div>
         </div>
 
+        <div id="trim-section" class="field hidden">
+          <label>Loop range: <span id="trim-readout">0.00s – 0.00s</span></label>
+          <div class="advanced-grid advanced-grid-2">
+            <div class="field">
+              <label for="trim-start">Start: <span id="trim-start-value">0.00</span>s</label>
+              <input id="trim-start" type="range" min="0" max="1" value="0" step="0.01" />
+              <button id="trim-start-now" type="button" class="btn-ghost">Set to current frame</button>
+            </div>
+            <div class="field">
+              <label for="trim-end">End: <span id="trim-end-value">0.00</span>s</label>
+              <input id="trim-end" type="range" min="0" max="1" value="1" step="0.01" />
+              <button id="trim-end-now" type="button" class="btn-ghost">Set to current frame</button>
+            </div>
+          </div>
+        </div>
+
         <details class="advanced">
           <summary>Advanced settings</summary>
           <div class="advanced-grid advanced-grid-2">

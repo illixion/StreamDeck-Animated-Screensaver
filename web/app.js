@@ -71,6 +71,13 @@
   let isImageFile = false;
   let videoWidth = 0;
   let videoHeight = 0;
+  let trimStart = 0;
+  let trimEnd = 0;
+  let videoDuration = 0;
+  const $ = (id) => document.getElementById(id);
+  const trimSection = $("trim-section");
+  const trimStartInput = $("trim-start");
+  const trimEndInput = $("trim-end");
   let videoObjectUrl = null;
   let previewObjectUrl = null;
   let selectedModel = "standard";
@@ -281,6 +288,10 @@
   function startDeckPreviewLoop() {
     if (previewRafId !== null) cancelAnimationFrame(previewRafId);
     const tick = () => {
+      if (!isImageFile && videoDuration > 0 && !videoPreview.paused &&
+          (videoPreview.currentTime >= trimEnd || videoPreview.currentTime < trimStart - 0.05)) {
+        videoPreview.currentTime = trimStart;
+      }
       renderDeckPreviewFrame();
       previewRafId = requestAnimationFrame(tick);
     };
@@ -426,7 +437,8 @@
     rebuildDeckPreviewGrid();
     drawGridOverlay();
     renderDeckPreviewFrame();
-    videoPreview.currentTime = 0;
+    initTrim();
+    videoPreview.currentTime = trimStart;
     videoPreview.play().catch(() => {});
     playPauseBtn.textContent = "Pause";
     startDeckPreviewLoop();
@@ -439,7 +451,9 @@
     generateBtn.classList.remove("is-secondary");
     generateBtn.textContent = "Generate .streamDeckProfile";
     selectedFile = file;
-    isImageFile = isImageUpload(file);
+    // GIFs are treated as video so they can be trimmed (previewed via ffmpeg).
+    isImageFile = isImageUpload(file) && !isGifFile(file);
+    trimSection.classList.add("hidden");
 
     if (videoObjectUrl) URL.revokeObjectURL(videoObjectUrl);
     videoObjectUrl = URL.createObjectURL(file);
@@ -682,6 +696,54 @@
     }
   }
 
+  function isGifFile(file) {
+    return getExtension(file.name) === "gif" || file.type === "image/gif";
+  }
+
+  function isTrimmed() {
+    return videoDuration > 0 && (trimStart > 0.005 || trimEnd < videoDuration - 0.005);
+  }
+
+  function updateTrimUI() {
+    $("trim-start-value").textContent = trimStart.toFixed(2);
+    $("trim-end-value").textContent = trimEnd.toFixed(2);
+    $("trim-readout").textContent = `${trimStart.toFixed(2)}s – ${trimEnd.toFixed(2)}s (${(trimEnd - trimStart).toFixed(2)}s)`;
+    trimStartInput.value = trimStart;
+    trimEndInput.value = trimEnd;
+  }
+
+  function initTrim() {
+    videoDuration = Number.isFinite(videoPreview.duration) ? videoPreview.duration : 0;
+    if (!videoDuration) return;
+    trimStart = 0;
+    trimEnd = videoDuration;
+    for (const el of [trimStartInput, trimEndInput]) el.max = videoDuration;
+    updateTrimUI();
+    trimSection.classList.remove("hidden");
+  }
+
+  function onTrimInput(which) {
+    const v = Number((which === "start" ? trimStartInput : trimEndInput).value);
+    const minLen = 0.1;
+    if (which === "start") trimStart = Math.min(v, trimEnd - minLen);
+    else trimEnd = Math.max(v, trimStart + minLen);
+    trimStart = Math.max(0, trimStart);
+    trimEnd = Math.min(videoDuration, trimEnd);
+    updateTrimUI();
+    videoPreview.currentTime = which === "start" ? trimStart : Math.max(trimStart, trimEnd - 0.05);
+  }
+
+  trimStartInput.addEventListener("input", () => onTrimInput("start"));
+  trimEndInput.addEventListener("input", () => onTrimInput("end"));
+  $("trim-start-now").addEventListener("click", () => {
+    trimStartInput.value = videoPreview.currentTime;
+    onTrimInput("start");
+  });
+  $("trim-end-now").addEventListener("click", () => {
+    trimEndInput.value = videoPreview.currentTime;
+    onTrimInput("end");
+  });
+
   function isStaticImageFile(file) {
     const ext = getExtension(file.name);
     if (ext === "gif" || file.type === "image/gif") return false;
@@ -809,6 +871,9 @@
             setStatus(`Encoding key ${completed + 1} of ${totalKeys} (${i},${j})…`, pct);
 
             await ff.exec([
+              ...(isTrimmed()
+                ? ["-ss", trimStart.toFixed(3), "-t", (trimEnd - trimStart).toFixed(3)]
+                : []),
               "-i",
               inputName,
               "-vf",
