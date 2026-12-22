@@ -708,3 +708,15 @@ input[type="range"] {
 .hidden {
   display: none !important;
 }
+
+.timeline { position: relative; height: 56px; margin: 8px 0 12px; border-radius: 8px; overflow: hidden; background: #000; user-select: none; touch-action: none; }
+.timeline-strip { display: flex; height: 100%; }
+.timeline-thumb { flex: 1 1 0; min-width: 0; height: 100%; object-fit: cover; }
+.timeline-dim { position: absolute; top: 0; bottom: 0; background: rgba(0,0,0,.65); pointer-events: none; }
+.timeline-dim-l { left: 0; } .timeline-dim-r { right: 0; }
+.timeline-window { position: absolute; top: 0; bottom: 0; border-top: 3px solid #ffd60a; border-bottom: 3px solid #ffd60a; cursor: grab; }
+.timeline-handle { position: absolute; top: -3px; bottom: -3px; width: 14px; background: #ffd60a; cursor: ew-resize; }
+.timeline-handle::after { content: ""; position: absolute; top: 50%; left: 50%; width: 2px; height: 20px; margin: -10px 0 0 -1px; background: rgba(0,0,0,.6); border-radius: 1px; }
+.timeline-handle-l { left: 0; border-radius: 6px 0 0 6px; }
+.timeline-handle-r { right: 0; border-radius: 0 6px 6px 0; }
+.timeline-playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 3px rgba(0,0,0,.8); pointer-events: none; }

@@ -77,8 +77,6 @@
   let videoDuration = 0;
   const $ = (id) => document.getElementById(id);
   const trimSection = $("trim-section");
-  const trimStartInput = $("trim-start");
-  const trimEndInput = $("trim-end");
   let videoObjectUrl = null;
   let previewObjectUrl = null;
   let selectedModel = "standard";
@@ -453,6 +451,7 @@
     drawGridOverlay();
     renderDeckPreviewFrame();
     userPaused = false;
+    videoPreview.playbackRate = playbackSpeed;
     initTrim();
     videoPreview.currentTime = trimStart;
     videoPreview.play().catch(() => {});
@@ -720,12 +719,59 @@
     return videoDuration > 0 && (trimStart > 0.005 || trimEnd < videoDuration - 0.005);
   }
 
+  let playbackSpeed = 1;
+  const timeline = $("timeline");
+  const strip = $("timeline-strip");
+  const MIN_LEN = 0.1;
+  let thumbToken = 0;
+
+  const pct = (t) => (videoDuration ? (t / videoDuration) * 100 : 0);
+
   function updateTrimUI() {
-    $("trim-start-value").textContent = trimStart.toFixed(2);
-    $("trim-end-value").textContent = trimEnd.toFixed(2);
-    $("trim-readout").textContent = `${trimStart.toFixed(2)}s – ${trimEnd.toFixed(2)}s (${(trimEnd - trimStart).toFixed(2)}s)`;
-    trimStartInput.value = trimStart;
-    trimEndInput.value = trimEnd;
+    const win = $("timeline-window");
+    win.style.left = `${pct(trimStart)}%`;
+    win.style.width = `${pct(trimEnd) - pct(trimStart)}%`;
+    $("tl-dim-l").style.width = `${pct(trimStart)}%`;
+    $("tl-dim-r").style.width = `${100 - pct(trimEnd)}%`;
+    $("trim-readout").textContent =
+      `${trimStart.toFixed(2)}s – ${trimEnd.toFixed(2)}s (${(trimEnd - trimStart).toFixed(2)}s)`;
+  }
+
+  function updatePlayhead() {
+    const t = Math.min(Math.max(videoPreview.currentTime, 0), videoDuration || 0);
+    $("timeline-playhead").style.left = `${pct(t)}%`;
+    requestAnimationFrame(updatePlayhead);
+  }
+
+  async function buildThumbnails() {
+    const token = ++thumbToken;
+    strip.innerHTML = "";
+    const w = timeline.clientWidth || 600;
+    const h = timeline.clientHeight || 56;
+    const count = Math.max(1, Math.ceil(w / (h * 0.9)));
+    const vid = document.createElement("video");
+    vid.muted = true;
+    vid.preload = "auto";
+    vid.playsInline = true;
+    vid.src = videoPreview.currentSrc || videoPreview.src;
+    await new Promise((res) => {
+      vid.onloadeddata = res;
+      vid.onerror = res;
+    });
+    for (let k = 0; k < count && token === thumbToken; k++) {
+      const c = document.createElement("canvas");
+      c.width = 96;
+      c.height = Math.round(96 * (videoHeight / videoWidth)) || 54;
+      c.className = "timeline-thumb";
+      strip.appendChild(c);
+      await new Promise((res) => {
+        vid.onseeked = res;
+        vid.currentTime = ((k + 0.5) / count) * videoDuration;
+      });
+      try { c.getContext("2d").drawImage(vid, 0, 0, c.width, c.height); } catch (e) {}
+    }
+    vid.removeAttribute("src");
+    vid.load();
   }
 
   function initTrim() {
@@ -733,31 +779,57 @@
     if (!videoDuration) return;
     trimStart = 0;
     trimEnd = videoDuration;
-    for (const el of [trimStartInput, trimEndInput]) el.max = videoDuration;
-    updateTrimUI();
     trimSection.classList.remove("hidden");
-  }
-
-  function onTrimInput(which) {
-    const v = Number((which === "start" ? trimStartInput : trimEndInput).value);
-    const minLen = 0.1;
-    if (which === "start") trimStart = Math.min(v, trimEnd - minLen);
-    else trimEnd = Math.max(v, trimStart + minLen);
-    trimStart = Math.max(0, trimStart);
-    trimEnd = Math.min(videoDuration, trimEnd);
     updateTrimUI();
-    videoPreview.currentTime = which === "start" ? trimStart : Math.max(trimStart, trimEnd - 0.05);
+    buildThumbnails();
   }
 
-  trimStartInput.addEventListener("input", () => onTrimInput("start"));
-  trimEndInput.addEventListener("input", () => onTrimInput("end"));
-  $("trim-start-now").addEventListener("click", () => {
-    trimStartInput.value = videoPreview.currentTime;
-    onTrimInput("start");
+  function timeFromEvent(e) {
+    const r = timeline.getBoundingClientRect();
+    return Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1) * videoDuration;
+  }
+
+  function startDrag(kind, e) {
+    e.preventDefault();
+    e.stopPropagation();
+    const target = e.currentTarget;
+    target.setPointerCapture(e.pointerId);
+    const grabOffset = kind === "window" ? timeFromEvent(e) - trimStart : 0;
+    const len = trimEnd - trimStart;
+    const move = (ev) => {
+      const t = timeFromEvent(ev);
+      if (kind === "start") trimStart = Math.min(Math.max(t, 0), trimEnd - MIN_LEN);
+      else if (kind === "end") trimEnd = Math.max(Math.min(t, videoDuration), trimStart + MIN_LEN);
+      else {
+        trimStart = Math.min(Math.max(t - grabOffset, 0), videoDuration - len);
+        trimEnd = trimStart + len;
+      }
+      updateTrimUI();
+      videoPreview.currentTime = kind === "end" ? Math.max(trimStart, trimEnd - 0.05) : trimStart;
+    };
+    const up = () => {
+      target.removeEventListener("pointermove", move);
+      target.removeEventListener("pointerup", up);
+      target.removeEventListener("pointercancel", up);
+    };
+    target.addEventListener("pointermove", move);
+    target.addEventListener("pointerup", up);
+    target.addEventListener("pointercancel", up);
+  }
+
+  $("tl-handle-start").addEventListener("pointerdown", (e) => startDrag("start", e));
+  $("tl-handle-end").addEventListener("pointerdown", (e) => startDrag("end", e));
+  $("timeline-window").addEventListener("pointerdown", (e) => startDrag("window", e));
+  timeline.addEventListener("pointerdown", (e) => {
+    if (!videoDuration) return;
+    videoPreview.currentTime = Math.min(Math.max(timeFromEvent(e), trimStart), trimEnd);
   });
-  $("trim-end-now").addEventListener("click", () => {
-    trimEndInput.value = videoPreview.currentTime;
-    onTrimInput("end");
+  window.addEventListener("resize", () => { if (videoDuration) buildThumbnails(); });
+  requestAnimationFrame(updatePlayhead);
+
+  $("speed-select").addEventListener("change", (e) => {
+    playbackSpeed = Number(e.target.value) || 1;
+    videoPreview.playbackRate = playbackSpeed;
   });
 
   function isStaticImageFile(file) {
@@ -893,7 +965,7 @@
               "-i",
               inputName,
               "-vf",
-              `crop=${cropWidth}:${cropHeight}:${x}:${y},scale=144:-1:flags=lanczos,fps=fps=${fps}`,
+              `crop=${cropWidth}:${cropHeight}:${x}:${y},scale=144:-1:flags=lanczos${playbackSpeed !== 1 ? `,setpts=PTS/${playbackSpeed}` : ""},fps=fps=${fps}`,
               "-q:v",
               String(quality),
               "-loop",

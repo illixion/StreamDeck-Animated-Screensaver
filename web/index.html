@@ -135,18 +135,25 @@
         </div>
 
         <div id="trim-section" class="field hidden">
-          <label>Loop range: <span id="trim-readout">0.00s – 0.00s</span></label>
-          <div class="advanced-grid advanced-grid-2">
-            <div class="field">
-              <label for="trim-start">Start: <span id="trim-start-value">0.00</span>s</label>
-              <input id="trim-start" type="range" min="0" max="1" value="0" step="0.01" />
-              <button id="trim-start-now" type="button" class="btn-ghost">Set to current frame</button>
+          <label>Loop range: <span id="trim-readout"></span></label>
+          <div id="timeline" class="timeline">
+            <div id="timeline-strip" class="timeline-strip"></div>
+            <div class="timeline-dim timeline-dim-l" id="tl-dim-l"></div>
+            <div class="timeline-dim timeline-dim-r" id="tl-dim-r"></div>
+            <div id="timeline-window" class="timeline-window">
+              <div id="tl-handle-start" class="timeline-handle timeline-handle-l"></div>
+              <div id="tl-handle-end" class="timeline-handle timeline-handle-r"></div>
             </div>
-            <div class="field">
-              <label for="trim-end">End: <span id="trim-end-value">0.00</span>s</label>
-              <input id="trim-end" type="range" min="0" max="1" value="1" step="0.01" />
-              <button id="trim-end-now" type="button" class="btn-ghost">Set to current frame</button>
-            </div>
+            <div id="timeline-playhead" class="timeline-playhead"></div>
+          </div>
+          <div class="field">
+            <label for="speed-select">Playback speed</label>
+            <select id="speed-select">
+              <option value="0.25">0.25×</option><option value="0.5">0.5×</option>
+              <option value="0.75">0.75×</option><option value="1" selected>1×</option>
+              <option value="1.25">1.25×</option><option value="1.5">1.5×</option>
+              <option value="2">2×</option><option value="3">3×</option><option value="4">4×</option>
+            </select>
           </div>
         </div>
 
