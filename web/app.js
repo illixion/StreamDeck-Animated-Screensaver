@@ -31,6 +31,7 @@
   const profileNameInput = document.getElementById("profile-name");
   const modelButtons = document.querySelectorAll("[data-model]");
   const targetModeButtons = document.querySelectorAll("[data-target-mode]");
+  const nextProfileTip = document.getElementById("next-profile-tip");
   const targetProfilePanel = document.getElementById("target-profile-panel");
   const targetDropzone = document.getElementById("target-dropzone");
   const targetFileInput = document.getElementById("target-file-input");
@@ -588,6 +589,7 @@
       targetModeButtons.forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
       targetMode = btn.dataset.targetMode;
+      nextProfileTip.classList.toggle("hidden", targetMode !== "next");
       targetProfilePanel.classList.toggle("hidden", targetMode !== "specific");
     });
   });

@@ -233,6 +233,17 @@ code {
   border-top: 1px solid var(--border);
 }
 
+.info-box {
+  margin-top: 12px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text);
+  background: rgba(108, 140, 255, 0.1);
+  border: 1px solid rgba(108, 140, 255, 0.32);
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+
 .target-profile-panel {
   margin-top: 12px;
   display: flex;
