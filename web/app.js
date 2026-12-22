@@ -420,7 +420,7 @@
       }
       const data = await ff.readFile(outName);
       if (token !== previewToken) return null;
-      return URL.createObjectURL(new Blob([data.buffer], { type: "video/mp4" }));
+      return URL.createObjectURL(new Blob([data], { type: "video/mp4" }));
     } finally {
       ff.off("progress", onProgress);
       await ff.deleteFile(inName).catch(() => {});
@@ -430,8 +430,18 @@
 
   let previewToken = 0;
 
+  function resetVideoElement() {
+    videoPreview.onloadedmetadata = null;
+    videoPreview.onloadeddata = null;
+    videoPreview.onerror = null;
+    videoPreview.pause();
+    videoPreview.removeAttribute("src");
+    videoPreview.load();
+  }
+
   async function fallbackVideoPreview(file) {
     const token = ++previewToken;
+    resetVideoElement();
     fileDimsEl.textContent = "Converting preview with ffmpeg…";
     try {
       const url = await transcodeForPreview(file, token);
@@ -454,10 +464,26 @@
       return;
     }
 
+    resetVideoElement();
+    videoPreview.preload = "auto";
+
+    let handled = false;
+    const timeoutMs = isFallback ? 12000 : 3000;
+    const loadTimeout = setTimeout(() => {
+      if (token !== previewToken || handled) return;
+      handled = true;
+      if (!isFallback) return fallbackVideoPreview(file);
+      fileDimsEl.textContent = "Preview timed out";
+      showError("Timed out waiting for the browser to decode this video.");
+    }, timeoutMs);
+
     videoPreview.onloadedmetadata = () => {
+      if (token !== previewToken) return;
       videoWidth = videoPreview.videoWidth;
       videoHeight = videoPreview.videoHeight;
       if (!videoWidth || !videoHeight) {
+        handled = true;
+        clearTimeout(loadTimeout);
         if (!isFallback) return fallbackVideoPreview(file);
         fileDimsEl.textContent = "Could not read video dimensions";
         showError("This file does not appear to be a readable video.");
@@ -465,15 +491,6 @@
       }
       fileDimsEl.textContent = `${videoWidth} × ${videoHeight} px`;
     };
-
-    let handled = false;
-    const loadTimeout = setTimeout(() => {
-      if (token !== previewToken || handled) return;
-      handled = true;
-      if (!isFallback) return fallbackVideoPreview(file);
-      fileDimsEl.textContent = "Preview timed out";
-      showError("Timed out waiting for the browser to decode this video.");
-    }, 12000);
 
     videoPreview.onloadeddata = () => {
       if (token !== previewToken || handled) return;
