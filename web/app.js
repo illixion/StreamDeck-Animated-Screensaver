@@ -309,6 +309,8 @@
     if (!file) return;
     clearError();
     resultCard.classList.add("hidden");
+    generateBtn.classList.remove("is-secondary");
+    generateBtn.textContent = "Generate .streamDeckProfile";
     selectedFile = file;
     isImageFile = isImageUpload(file);
 
@@ -603,6 +605,8 @@
     clearError();
     clearTileUrls();
     resultCard.classList.add("hidden");
+    generateBtn.classList.remove("is-secondary");
+    generateBtn.textContent = "Generate .streamDeckProfile";
     ffmpegLog.textContent = "";
     generateBtn.disabled = true;
 
@@ -730,6 +734,8 @@
 
       setStatus(`Done! Created ${generatedFileName} (${(generatedBlob.size / 1024 / 1024).toFixed(2)} MB)`, 100);
       resultCard.classList.remove("hidden");
+      generateBtn.classList.add("is-secondary");
+      generateBtn.textContent = "Regenerate .streamDeckProfile";
     } catch (err) {
       console.error(err);
       showError(`Conversion failed: ${err && err.message ? err.message : String(err)}`);

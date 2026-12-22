@@ -510,6 +510,54 @@ input[type="range"] {
   cursor: not-allowed;
 }
 
+.btn-primary.is-secondary {
+  background: var(--surface-2);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+}
+
+.btn-primary.is-secondary:hover:not(:disabled) {
+  background: #232a3b;
+  color: var(--text);
+}
+
+.result-card {
+  border-color: rgba(69, 212, 154, 0.5);
+  background: linear-gradient(135deg, rgba(69, 212, 154, 0.1) 0%, var(--surface) 65%);
+}
+
+.btn-download {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 14px 22px;
+  font-size: 15px;
+  font-weight: 700;
+  border: none;
+  border-radius: 10px;
+  background: var(--success);
+  color: #071912;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(69, 212, 154, 0.28);
+  transition: filter 0.15s ease, transform 0.05s ease;
+}
+
+.btn-download:hover {
+  filter: brightness(1.08);
+}
+
+.btn-download:active {
+  transform: translateY(1px);
+}
+
+.btn-icon {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
 .btn-ghost {
   border: 1px solid var(--border);
   background: transparent;
