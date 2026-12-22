@@ -71,6 +71,7 @@
   let isImageFile = false;
   let videoWidth = 0;
   let videoHeight = 0;
+  let userPaused = false;
   let trimStart = 0;
   let trimEnd = 0;
   let videoDuration = 0;
@@ -288,9 +289,13 @@
   function startDeckPreviewLoop() {
     if (previewRafId !== null) cancelAnimationFrame(previewRafId);
     const tick = () => {
-      if (!isImageFile && videoDuration > 0 && !videoPreview.paused &&
+      if (!isImageFile && videoDuration > 0 && !videoPreview.paused && !videoPreview.ended &&
           (videoPreview.currentTime >= trimEnd || videoPreview.currentTime < trimStart - 0.05)) {
         videoPreview.currentTime = trimStart;
+      }
+      if (!isImageFile && !userPaused && videoPreview.paused && videoPreview.readyState >= 2) {
+        videoPreview.currentTime = trimStart;
+        videoPreview.play().catch(() => {});
       }
       renderDeckPreviewFrame();
       previewRafId = requestAnimationFrame(tick);
@@ -437,6 +442,7 @@
     rebuildDeckPreviewGrid();
     drawGridOverlay();
     renderDeckPreviewFrame();
+    userPaused = false;
     initTrim();
     videoPreview.currentTime = trimStart;
     videoPreview.play().catch(() => {});
@@ -1132,7 +1138,17 @@
     renderDeckPreviewFrame();
   });
 
+  // Always loop like the real device: when playback ends (Safari's WebM
+  // never loops on its own), restart at the start of the loop range.
+  videoPreview.loop = false;
+  videoPreview.addEventListener("ended", () => {
+    if (userPaused) return;
+    videoPreview.currentTime = trimStart;
+    videoPreview.play().catch(() => {});
+  });
+
   playPauseBtn.addEventListener("click", () => {
+    userPaused = !videoPreview.paused;
     if (videoPreview.paused) {
       videoPreview.play().catch(() => {});
       playPauseBtn.textContent = "Pause";
