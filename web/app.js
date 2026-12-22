@@ -560,6 +560,32 @@
     }
   }
 
+  function isStaticImageFile(file) {
+    const ext = getExtension(file.name);
+    if (ext === "gif" || file.type === "image/gif") return false;
+    return isImageUpload(file);
+  }
+
+  function renderCanvasToWebpBlob(sourceEl, sx, sy, sw, sh, quality) {
+    return new Promise((resolve, reject) => {
+      const targetW = 144;
+      const targetH = Math.max(1, Math.round((sh / sw) * targetW));
+      const canvas = document.createElement("canvas");
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(sourceEl, sx, sy, sw, sh, 0, 0, targetW, targetH);
+      canvas.toBlob(
+        (blob) => {
+          if (blob) resolve(blob);
+          else reject(new Error("Canvas failed to encode WebP image."));
+        },
+        "image/webp",
+        Math.max(0.1, Math.min(1, quality / 100))
+      );
+    });
+  }
+
   async function generateProfile() {
     if (!selectedFile || isBusy) return;
     isBusy = true;
@@ -601,12 +627,6 @@
     const inputName = `input.${ext}`;
 
     try {
-      const ff = await ensureFFmpeg();
-      const { fetchFile } = window.FFmpegUtil;
-
-      setStatus("Loading video into memory…", 5);
-      await ff.writeFile(inputName, await fetchFile(selectedFile));
-
       const zip = new JSZip();
       const sdProfileRoot = `${profileFolderId}.sdProfile`;
       const profileDir = `${sdProfileRoot}/Profiles/${PROFILE_DIR_ID}`;
@@ -621,43 +641,79 @@
       tileGrid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
       const tileElements = [];
 
-      let completed = 0;
-      for (let i = 0; i < cols; i++) {
-        for (let j = 0; j < rows; j++) {
-          const x = Math.round(viewX + i * cellWidth + skipWidth);
-          const y = Math.round(viewY + j * cellHeight + skipHeight);
-          const outputName = `segment_${i}_${j}.webp`;
+      if (isStaticImageFile(selectedFile)) {
+        // Fast path: static images don't need ffmpeg.wasm at all
+        let completed = 0;
+        for (let i = 0; i < cols; i++) {
+          for (let j = 0; j < rows; j++) {
+            const x = Math.round(viewX + i * cellWidth + skipWidth);
+            const y = Math.round(viewY + j * cellHeight + skipHeight);
+            const outputName = `segment_${i}_${j}.webp`;
 
-          const pct = 8 + (completed / totalKeys) * 86;
-          setStatus(`Encoding key ${completed + 1} of ${totalKeys} (${i},${j})…`, pct);
+            const pct = 5 + (completed / totalKeys) * 88;
+            setStatus(`Rendering key ${completed + 1} of ${totalKeys} (${i},${j})…`, pct);
 
-          await ff.exec([
-            "-i",
-            inputName,
-            "-vf",
-            `crop=${cropWidth}:${cropHeight}:${x}:${y},scale=144:-1:flags=lanczos,fps=fps=${fps}`,
-            "-q:v",
-            String(quality),
-            "-loop",
-            "0",
-            "-y",
-            outputName,
-          ]);
+            const blob = await renderCanvasToWebpBlob(
+              imagePreview,
+              x,
+              y,
+              cropWidth,
+              cropHeight,
+              quality
+            );
+            zip.file(`${imagesDir}/${outputName}`, blob);
 
-          const data = await ff.readFile(outputName);
-          zip.file(`${imagesDir}/${outputName}`, data);
-          await ff.deleteFile(outputName);
-
-          const blobUrl = URL.createObjectURL(new Blob([data.buffer], { type: "image/webp" }));
-          tileObjectUrls.push(blobUrl);
-          tileElements.push({ i, j, blobUrl });
-
-          completed++;
+            const blobUrl = URL.createObjectURL(blob);
+            tileObjectUrls.push(blobUrl);
+            tileElements.push({ i, j, blobUrl });
+            completed++;
+          }
         }
-      }
+      } else {
+        const ff = await ensureFFmpeg();
+        const { fetchFile } = window.FFmpegUtil;
 
-      // Clean up input video from WASM FS
-      await ff.deleteFile(inputName);
+        setStatus("Loading video into memory…", 5);
+        await ff.writeFile(inputName, await fetchFile(selectedFile));
+
+        let completed = 0;
+        for (let i = 0; i < cols; i++) {
+          for (let j = 0; j < rows; j++) {
+            const x = Math.round(viewX + i * cellWidth + skipWidth);
+            const y = Math.round(viewY + j * cellHeight + skipHeight);
+            const outputName = `segment_${i}_${j}.webp`;
+
+            const pct = 8 + (completed / totalKeys) * 86;
+            setStatus(`Encoding key ${completed + 1} of ${totalKeys} (${i},${j})…`, pct);
+
+            await ff.exec([
+              "-i",
+              inputName,
+              "-vf",
+              `crop=${cropWidth}:${cropHeight}:${x}:${y},scale=144:-1:flags=lanczos,fps=fps=${fps}`,
+              "-q:v",
+              String(quality),
+              "-loop",
+              "0",
+              "-y",
+              outputName,
+            ]);
+
+            const data = await ff.readFile(outputName);
+            zip.file(`${imagesDir}/${outputName}`, data);
+            await ff.deleteFile(outputName);
+
+            const blobUrl = URL.createObjectURL(new Blob([data.buffer], { type: "image/webp" }));
+            tileObjectUrls.push(blobUrl);
+            tileElements.push({ i, j, blobUrl });
+
+            completed++;
+          }
+        }
+
+        // Clean up input video from WASM FS
+        await ff.deleteFile(inputName);
+      }
 
       // Render tiles row-major (j then i) so preview matches the physical Stream Deck
       tileElements
