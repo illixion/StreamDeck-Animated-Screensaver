@@ -117,6 +117,10 @@
           <div class="deck-preview-header">
             <label for="gap-input">Live Stream Deck Preview <span class="hint-inline">(drag to pan, scroll to zoom)</span></label>
             <div class="deck-preview-controls">
+              <select id="fit-mode-select" class="select-compact" aria-label="Fit mode">
+                <option value="fill" selected>Fit: Fill</option>
+                <option value="stretch">Fit: Stretch</option>
+              </select>
               <span class="gap-inline-label">Zoom: <strong id="zoom-value">1.0&times;</strong></span>
               <input id="zoom-input" type="range" min="1" max="4" value="1" step="0.05" aria-label="Zoom" />
               <span class="gap-inline-label">Key gap margin: <strong id="gap-value">12.5%</strong></span>

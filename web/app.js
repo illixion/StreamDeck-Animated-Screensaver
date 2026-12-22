@@ -45,6 +45,7 @@
   const gapValue = document.getElementById("gap-value");
   const zoomInput = document.getElementById("zoom-input");
   const zoomValue = document.getElementById("zoom-value");
+  const fitModeSelect = document.getElementById("fit-mode-select");
   const resetCropBtn = document.getElementById("reset-crop-btn");
   const deckChassis = document.getElementById("deck-chassis");
   const deckPreviewSection = document.getElementById("deck-preview-section");
@@ -75,6 +76,7 @@
   let discoveredProfiles = [];
   let deckKeyCanvases = [];
   let previewRafId = null;
+  let fitMode = "fill"; // "fill" (aspect-preserving cover) | "stretch"
   let cropZoom = 1;
   let panX = 0; // -1 to 1 normalized within available pan room
   let panY = 0; // -1 to 1 normalized within available pan room
@@ -132,8 +134,25 @@
   }
 
   function getCropViewport() {
-    const viewW = videoWidth / cropZoom;
-    const viewH = videoHeight / cropZoom;
+    const { cols, rows } = MODELS[selectedModel];
+    let baseW = videoWidth;
+    let baseH = videoHeight;
+
+    if (fitMode === "fill") {
+      // Match the physical Stream Deck aspect ratio (cols : rows) with cover semantics
+      const deckAspect = cols / rows;
+      const srcAspect = videoWidth / videoHeight;
+      if (srcAspect > deckAspect) {
+        baseW = videoHeight * deckAspect;
+        baseH = videoHeight;
+      } else {
+        baseW = videoWidth;
+        baseH = videoWidth / deckAspect;
+      }
+    }
+
+    const viewW = baseW / cropZoom;
+    const viewH = baseH / cropZoom;
     const maxPanX = (videoWidth - viewW) / 2;
     const maxPanY = (videoHeight - viewH) / 2;
     const clampedPanX = Math.max(-1, Math.min(1, panX));
@@ -251,16 +270,9 @@
     for (const { i, j, canvas, ctx } of deckKeyCanvases) {
       const sx = viewX + i * cellWidth + skipWidth;
       const sy = viewY + j * cellHeight + skipHeight;
-      ctx.fillStyle = "#000";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-      // Preserve aspect ratio (matching ffmpeg scale=144:-1) centered on the square key
-      const scale = Math.min(canvas.width / cropWidth, canvas.height / cropHeight);
-      const dw = cropWidth * scale;
-      const dh = cropHeight * scale;
-      const dx = (canvas.width - dw) / 2;
-      const dy = (canvas.height - dh) / 2;
-      ctx.drawImage(sourceEl, sx, sy, cropWidth, cropHeight, dx, dy, dw, dh);
+      // In "fill" mode, the viewport already matches the deck aspect ratio so every cell is square.
+      // In "stretch" mode, intentionally fill the full square key.
+      ctx.drawImage(sourceEl, sx, sy, cropWidth, cropHeight, 0, 0, canvas.width, canvas.height);
     }
   }
 
@@ -568,7 +580,7 @@
   function renderCanvasToWebpBlob(sourceEl, sx, sy, sw, sh, quality) {
     return new Promise((resolve, reject) => {
       const targetW = 144;
-      const targetH = Math.max(1, Math.round((sh / sw) * targetW));
+      const targetH = fitMode === "stretch" ? 144 : Math.max(1, Math.round((sh / sw) * targetW));
       const canvas = document.createElement("canvas");
       canvas.width = targetW;
       canvas.height = targetH;
@@ -853,6 +865,12 @@
 
   loadSavedTargetProfile();
 
+  fitModeSelect.addEventListener("change", () => {
+    fitMode = fitModeSelect.value;
+    drawGridOverlay();
+    renderDeckPreviewFrame();
+  });
+
   zoomInput.addEventListener("input", () => {
     cropZoom = Number(zoomInput.value);
     zoomValue.textContent = `${cropZoom.toFixed(1)}×`;
@@ -882,14 +900,22 @@
   });
 
   deckChassis.addEventListener("pointermove", (e) => {
-    if (!isDraggingDeck || cropZoom <= 1) return;
+    if (!isDraggingDeck) return;
     const dx = e.clientX - dragStartX;
     const dy = e.clientY - dragStartY;
     const w = deckGrid.clientWidth || 660;
     const h = deckGrid.clientHeight || 396;
-    const sensitivity = 2 / Math.max(0.25, cropZoom - 1);
-    panX = Math.max(-1, Math.min(1, dragStartPanX - (dx / w) * sensitivity));
-    panY = Math.max(-1, Math.min(1, dragStartPanY - (dy / h) * sensitivity));
+    const { viewW, viewH } = getCropViewport();
+    const canPanX = videoWidth - viewW > 1;
+    const canPanY = videoHeight - viewH > 1;
+    if (canPanX) {
+      const sensX = (2 * viewW) / Math.max(1, videoWidth - viewW);
+      panX = Math.max(-1, Math.min(1, dragStartPanX - (dx / w) * sensX));
+    }
+    if (canPanY) {
+      const sensY = (2 * viewH) / Math.max(1, videoHeight - viewH);
+      panY = Math.max(-1, Math.min(1, dragStartPanY - (dy / h) * sensY));
+    }
     drawGridOverlay();
     renderDeckPreviewFrame();
   });

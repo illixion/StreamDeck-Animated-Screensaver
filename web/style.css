@@ -375,6 +375,17 @@ code {
   width: 140px;
 }
 
+.select-compact {
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12px;
+  outline: none;
+  cursor: pointer;
+}
+
 .deck-chassis {
   background: linear-gradient(160deg, #1b1e26 0%, #0d0f14 100%);
   border: 1px solid #2b303d;
