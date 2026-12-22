@@ -320,13 +320,7 @@
       if (outputMode === "alter" && alterOverlayIconsCheckbox && alterOverlayIconsCheckbox.checked) {
         const overlayEntry = alterOverlayMap.get(`${i},${j}`);
         if (overlayEntry && overlayEntry.previewImg) {
-          ctx.save();
-          ctx.shadowColor = "rgba(0, 0, 0, 0.85)";
-          ctx.shadowBlur = 10;
-          ctx.shadowOffsetX = 0;
-          ctx.shadowOffsetY = 2;
           ctx.drawImage(overlayEntry.previewImg, 0, 0, canvas.width, canvas.height);
-          ctx.restore();
         }
       }
     }
@@ -1250,20 +1244,62 @@
       const { img, url } = await loadImageFromBlob(new Blob([bytes]));
       alterOverlayUrls.push(url);
 
+      const pw = Math.max(1, Math.min(144, img.naturalWidth || 72));
+      const ph = Math.max(1, Math.min(144, img.naturalHeight || 72));
       const probe = document.createElement("canvas");
-      probe.width = 72;
-      probe.height = 72;
+      probe.width = pw;
+      probe.height = ph;
       const pCtx = probe.getContext("2d", { willReadFrequently: true });
-      pCtx.drawImage(img, 0, 0, 72, 72);
-      const data = pCtx.getImageData(0, 0, 72, 72).data;
+      pCtx.drawImage(img, 0, 0, pw, ph);
+      const imgData = pCtx.getImageData(0, 0, pw, ph);
+      const data = imgData.data;
+
       let hasTransparency = false;
-      for (let idx = 3; idx < data.length; idx += 4) {
-        if (data[idx] < 250) {
+      let blackPixels = 0;
+      const totalPixels = pw * ph;
+      for (let idx = 0; idx < data.length; idx += 4) {
+        if (data[idx + 3] < 250) {
           hasTransparency = true;
           break;
         }
+        if (Math.max(data[idx], data[idx + 1], data[idx + 2]) <= 15) {
+          blackPixels++;
+        }
       }
-      if (!hasTransparency) return null;
+
+      let sourceForShadow = img;
+      if (!hasTransparency) {
+        const isPng = relPath.toLowerCase().endsWith(".png");
+        const cornerIndices = [
+          0,
+          (pw - 1) * 4,
+          (ph - 1) * pw * 4,
+          (ph * pw - 1) * 4,
+        ];
+        const allCornersBlack = cornerIndices.every(
+          (c) => Math.max(data[c], data[c + 1], data[c + 2]) <= 15
+        );
+        if (!isPng || !allCornersBlack || blackPixels / totalPixels < 0.4) {
+          return null;
+        }
+        // Stream Deck icon library PNGs are white/colored glyphs on solid black; key black to alpha.
+        for (let idx = 0; idx < data.length; idx += 4) {
+          const r = data[idx];
+          const g = data[idx + 1];
+          const b = data[idx + 2];
+          const maxRgb = Math.max(r, g, b);
+          if (maxRgb <= 8) {
+            data[idx + 3] = 0;
+          } else {
+            data[idx] = Math.min(255, Math.round((r * 255) / maxRgb));
+            data[idx + 1] = Math.min(255, Math.round((g * 255) / maxRgb));
+            data[idx + 2] = Math.min(255, Math.round((b * 255) / maxRgb));
+            data[idx + 3] = maxRgb;
+          }
+        }
+        pCtx.putImageData(imgData, 0, 0);
+        sourceForShadow = probe;
+      }
 
       const outCanvas = document.createElement("canvas");
       outCanvas.width = 144;
@@ -1273,12 +1309,14 @@
       oCtx.shadowBlur = 10;
       oCtx.shadowOffsetX = 0;
       oCtx.shadowOffsetY = 2;
-      oCtx.drawImage(img, 0, 0, 144, 144);
+      oCtx.drawImage(sourceForShadow, 0, 0, 144, 144);
 
       const pngBlob = await new Promise((res) => outCanvas.toBlob(res, "image/png"));
       if (!pngBlob) return null;
       const pngBytes = new Uint8Array(await pngBlob.arrayBuffer());
-      return { img, pngBytes };
+      const previewLoaded = await loadImageFromBlob(pngBlob);
+      alterOverlayUrls.push(previewLoaded.url);
+      return { img: previewLoaded.img, pngBytes };
     } catch {
       return null;
     }
