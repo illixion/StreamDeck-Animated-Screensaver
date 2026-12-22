@@ -493,6 +493,67 @@ code {
   border-style: dashed;
 }
 
+.deck-key.is-selected {
+  border-color: var(--accent);
+  box-shadow:
+    0 0 0 2px rgba(108, 140, 255, 0.45),
+    0 4px 10px rgba(0, 0, 0, 0.55);
+}
+
+.deck-key.is-drop-target {
+  border-color: var(--success);
+  box-shadow: 0 0 0 2px rgba(69, 212, 154, 0.5);
+}
+
+.key-editor-bar {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.key-editor-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.key-editor-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.key-editor-states {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.key-state-pill {
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.key-state-pill.active {
+  border-color: var(--accent);
+  background: rgba(108, 140, 255, 0.18);
+  color: var(--text);
+  font-weight: 600;
+}
+
 .advanced-grid-2 {
   grid-template-columns: repeat(2, 1fr);
 }

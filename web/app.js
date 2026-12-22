@@ -63,6 +63,14 @@
   const deckChassis = document.getElementById("deck-chassis");
   const deckPreviewSection = document.getElementById("deck-preview-section");
   const deckGrid = document.getElementById("deck-grid");
+  const keyEditorTitle = document.getElementById("key-editor-title");
+  const keyEditorSubtitle = document.getElementById("key-editor-subtitle");
+  const keyEditorControls = document.getElementById("key-editor-controls");
+  const keyEditorStates = document.getElementById("key-editor-states");
+  const keyIconInput = document.getElementById("key-icon-input");
+  const keyUploadIconBtn = document.getElementById("key-upload-icon-btn");
+  const keyRestoreIconBtn = document.getElementById("key-restore-icon-btn");
+  const keyRemoveIconBtn = document.getElementById("key-remove-icon-btn");
   const playPauseBtn = document.getElementById("play-pause-btn");
   const fpsInput = document.getElementById("fps-input");
   const fpsValue = document.getElementById("fps-value");
@@ -96,10 +104,14 @@
   let outputMode = "new"; // "new" | "alter"
   let alterArchiveFile = null;
   let alterProfiles = [];
+  const META_DIR = "_sd_screensaver";
   let selectedAlterProfile = null;
   let selectedAlterPage = null;
   let alterOverlayMap = new Map();
   let alterOverlayUrls = [];
+  let customKeyOverlays = new Map();
+  let selectedKeyCoord = null;
+  let selectedKeyStateIdx = 0;
   let targetMode = "next";
   let discoveredProfiles = [];
   let deckKeyCanvases = [];
@@ -283,6 +295,44 @@
       for (let i = 0; i < cols; i++) {
         const keyEl = document.createElement("div");
         keyEl.className = "deck-key";
+        keyEl.dataset.col = String(i);
+        keyEl.dataset.row = String(j);
+        keyEl.addEventListener("dragenter", (e) => {
+          if (e.dataTransfer && e.dataTransfer.types && Array.from(e.dataTransfer.types).includes("Files")) {
+            e.preventDefault();
+            e.stopPropagation();
+            keyEl.classList.add("is-drop-target");
+          }
+        });
+        keyEl.addEventListener("dragover", (e) => {
+          if (e.dataTransfer && e.dataTransfer.types && Array.from(e.dataTransfer.types).includes("Files")) {
+            e.preventDefault();
+            e.stopPropagation();
+            keyEl.classList.add("is-drop-target");
+          }
+        });
+        keyEl.addEventListener("dragleave", () => {
+          keyEl.classList.remove("is-drop-target");
+        });
+        keyEl.addEventListener("drop", (e) => {
+          keyEl.classList.remove("is-drop-target");
+          const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+          if (!file) return;
+          e.preventDefault();
+          e.stopPropagation();
+          if (isStreamDeckArchiveFile(file)) {
+            if (outputMode === "alter") handleAlterArchive(file);
+            return;
+          }
+          if (!isImageUpload(file) && !file.name.toLowerCase().endsWith(".svg")) {
+            showError("Drop an image file (PNG, SVG, WebP, JPG, GIF) to attach it as a key icon.");
+            return;
+          }
+          const sameKey = selectedKeyCoord && selectedKeyCoord.i === i && selectedKeyCoord.j === j;
+          const targetState = sameKey ? selectedKeyStateIdx : 0;
+          selectDeckKey(i, j, targetState);
+          attachCustomIconFile(i, j, targetState, file);
+        });
         const canvas = document.createElement("canvas");
         canvas.width = 144;
         canvas.height = 144;
@@ -293,6 +343,7 @@
     }
     updateDeckGridGap();
     syncDeckKeyStates();
+    updateKeyEditorUI();
   }
 
   function renderDeckPreviewFrame() {
@@ -317,11 +368,9 @@
       // In "stretch" mode, intentionally fill the full square key.
       ctx.drawImage(sourceEl, sx, sy, cropWidth, cropHeight, 0, 0, canvas.width, canvas.height);
 
-      if (outputMode === "alter" && alterOverlayIconsCheckbox && alterOverlayIconsCheckbox.checked) {
-        const overlayEntry = alterOverlayMap.get(`${i},${j}`);
-        if (overlayEntry && overlayEntry.previewImg) {
-          ctx.drawImage(overlayEntry.previewImg, 0, 0, canvas.width, canvas.height);
-        }
+      const overlay = getPreviewOverlay(i, j);
+      if (overlay && overlay.img) {
+        ctx.drawImage(overlay.img, 0, 0, canvas.width, canvas.height);
       }
     }
   }
@@ -974,6 +1023,15 @@
     if (!videoDuration) return;
     trimStart = 0;
     trimEnd = videoDuration;
+    if (pendingMetaRestore) {
+      if (Number.isFinite(pendingMetaRestore.trimStart)) {
+        trimStart = Math.max(0, Math.min(videoDuration - MIN_LEN, pendingMetaRestore.trimStart));
+      }
+      if (Number.isFinite(pendingMetaRestore.trimEnd)) {
+        trimEnd = Math.max(trimStart + MIN_LEN, Math.min(videoDuration, pendingMetaRestore.trimEnd));
+      }
+      pendingMetaRestore = null;
+    }
     trimSection.classList.remove("hidden");
     updateTrimUI();
     buildThumbnails();
@@ -1235,13 +1293,142 @@
     return null;
   }
 
-  async function prepareOverlayIcon(zip, pageDir, relPath) {
-    if (!relPath) return null;
-    const entry = findZipEntryCaseInsensitive(zip, `${pageDir}/${relPath}`);
-    if (!entry) return null;
+  function getEffectiveOverlay(i, j, stateIdx = 0) {
+    const key = `${i},${j}`;
+    const customList = customKeyOverlays.get(key);
+    const customEntry = customList && customList[stateIdx] ? customList[stateIdx] : null;
+    if (customEntry && customEntry.removed) return null;
+    if (customEntry && customEntry.custom) return customEntry.custom;
+    if (outputMode === "alter" && alterOverlayIconsCheckbox && alterOverlayIconsCheckbox.checked) {
+      const orig = alterOverlayMap.get(key);
+      if (orig && orig.stateOverlays && orig.stateOverlays[stateIdx]) {
+        return orig.stateOverlays[stateIdx];
+      }
+    }
+    return null;
+  }
+
+  function getPreviewOverlay(i, j) {
+    let stateIdx = 0;
+    if (selectedKeyCoord && selectedKeyCoord.i === i && selectedKeyCoord.j === j) {
+      stateIdx = selectedKeyStateIdx;
+    } else if (outputMode === "alter") {
+      const orig = alterOverlayMap.get(`${i},${j}`);
+      if (orig && Number.isInteger(orig.activeState)) stateIdx = orig.activeState;
+    }
+    return getEffectiveOverlay(i, j, stateIdx);
+  }
+
+  function getKeyMetaForEditor(i, j) {
+    if (outputMode === "alter" && selectedAlterPage) {
+      const found = selectedAlterPage.occupiedKeys.find((k) => k.col === i && k.row === j);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  function selectDeckKey(i, j, stateIdx = 0) {
+    selectedKeyCoord = { i, j };
+    const meta = getKeyMetaForEditor(i, j);
+    const maxStates = meta && meta.stateCount > 0 ? meta.stateCount : 1;
+    selectedKeyStateIdx = Math.max(0, Math.min(stateIdx, maxStates - 1));
+    for (const item of deckKeyCanvases) {
+      item.keyEl.classList.toggle("is-selected", item.i === i && item.j === j);
+    }
+    updateKeyEditorUI();
+    renderDeckPreviewFrame();
+  }
+
+  function updateKeyEditorUI() {
+    if (!selectedKeyCoord) {
+      keyEditorTitle.textContent = "Click a key to attach or edit its icon";
+      keyEditorSubtitle.textContent = "You can also drag & drop an image directly onto any key.";
+      keyEditorControls.classList.add("hidden");
+      return;
+    }
+    const { i, j } = selectedKeyCoord;
+    const meta = getKeyMetaForEditor(i, j);
+    const stateCount = meta && meta.stateCount > 0 ? meta.stateCount : 1;
+    const key = `${i},${j}`;
+
+    if (outputMode === "alter" && !meta) {
+      keyEditorTitle.textContent = `Key (${i},${j}) · Empty slot`;
+      keyEditorSubtitle.textContent = "Empty keys are left unchanged in Alter mode. Select a highlighted button.";
+      keyEditorControls.classList.add("hidden");
+      return;
+    }
+
+    keyEditorTitle.textContent = meta ? `Key (${i},${j}) · ${meta.name}` : `Key (${i},${j})`;
+    const customList = customKeyOverlays.get(key);
+    const customEntry = customList && customList[selectedKeyStateIdx] ? customList[selectedKeyStateIdx] : null;
+    const origEntry =
+      outputMode === "alter" ? alterOverlayMap.get(key)?.stateOverlays?.[selectedKeyStateIdx] : null;
+
+    if (customEntry && customEntry.removed) {
+      keyEditorSubtitle.textContent = "Icon removed (tile only).";
+    } else if (customEntry && customEntry.custom) {
+      keyEditorSubtitle.textContent = `Custom icon: ${customEntry.custom.filenameHint || "uploaded"}`;
+    } else if (origEntry) {
+      keyEditorSubtitle.textContent =
+        alterOverlayIconsCheckbox && alterOverlayIconsCheckbox.checked
+          ? "Using original profile icon with drop shadow."
+          : "Original icon hidden (overlay toggle is off).";
+    } else {
+      keyEditorSubtitle.textContent = "No icon attached — showing tile only.";
+    }
+
+    keyEditorControls.classList.remove("hidden");
+
+    if (stateCount > 1) {
+      keyEditorStates.innerHTML = "";
+      for (let s = 0; s < stateCount; s++) {
+        const pill = document.createElement("button");
+        pill.type = "button";
+        pill.className = `key-state-pill${s === selectedKeyStateIdx ? " active" : ""}`;
+        pill.textContent = `State ${s + 1}`;
+        pill.addEventListener("click", () => selectDeckKey(i, j, s));
+        keyEditorStates.appendChild(pill);
+      }
+      keyEditorStates.classList.remove("hidden");
+    } else {
+      keyEditorStates.classList.add("hidden");
+    }
+
+    const hasCustomOrRemoved = Boolean(customEntry && (customEntry.custom || customEntry.removed));
+    const hasEffective = Boolean(getEffectiveOverlay(i, j, selectedKeyStateIdx));
+    keyRestoreIconBtn.classList.toggle("hidden", !(hasCustomOrRemoved && origEntry));
+    keyRemoveIconBtn.classList.toggle("hidden", !hasEffective);
+  }
+
+  async function attachCustomIconFile(i, j, stateIdx, file) {
+    if (!file) return;
+    clearError();
     try {
-      const bytes = await entry.async("uint8array");
-      const { img, url } = await loadImageFromBlob(new Blob([bytes]));
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const overlay = await prepareOverlayFromBytes(bytes, file.name, true);
+      if (!overlay) {
+        showError(`Could not decode "${file.name}" as an icon image.`);
+        return;
+      }
+      const key = `${i},${j}`;
+      const list = customKeyOverlays.get(key) || [];
+      list[stateIdx] = { custom: overlay, removed: false };
+      customKeyOverlays.set(key, list);
+      updateKeyEditorUI();
+      renderDeckPreviewFrame();
+    } catch (err) {
+      showError(`Failed to load icon: ${err && err.message ? err.message : String(err)}`);
+    }
+  }
+
+  async function prepareOverlayFromBytes(bytes, filenameHint, forceKeepOpaque = false) {
+    try {
+      const mime = filenameHint && filenameHint.toLowerCase().endsWith(".svg")
+        ? "image/svg+xml"
+        : undefined;
+      const { img, url } = await loadImageFromBlob(
+        mime ? new Blob([bytes], { type: mime }) : new Blob([bytes])
+      );
       alterOverlayUrls.push(url);
 
       const pw = Math.max(1, Math.min(144, img.naturalWidth || 72));
@@ -1269,7 +1456,7 @@
 
       let sourceForShadow = img;
       if (!hasTransparency) {
-        const isPng = relPath.toLowerCase().endsWith(".png");
+        const isPng = Boolean(filenameHint && filenameHint.toLowerCase().endsWith(".png"));
         const cornerIndices = [
           0,
           (pw - 1) * 4,
@@ -1279,26 +1466,27 @@
         const allCornersBlack = cornerIndices.every(
           (c) => Math.max(data[c], data[c + 1], data[c + 2]) <= 15
         );
-        if (!isPng || !allCornersBlack || blackPixels / totalPixels < 0.4) {
+        if (isPng && allCornersBlack && blackPixels / totalPixels >= 0.4) {
+          // Stream Deck icon library PNGs are white/colored glyphs on solid black; key black to alpha.
+          for (let idx = 0; idx < data.length; idx += 4) {
+            const r = data[idx];
+            const g = data[idx + 1];
+            const b = data[idx + 2];
+            const maxRgb = Math.max(r, g, b);
+            if (maxRgb <= 8) {
+              data[idx + 3] = 0;
+            } else {
+              data[idx] = Math.min(255, Math.round((r * 255) / maxRgb));
+              data[idx + 1] = Math.min(255, Math.round((g * 255) / maxRgb));
+              data[idx + 2] = Math.min(255, Math.round((b * 255) / maxRgb));
+              data[idx + 3] = maxRgb;
+            }
+          }
+          pCtx.putImageData(imgData, 0, 0);
+          sourceForShadow = probe;
+        } else if (!forceKeepOpaque) {
           return null;
         }
-        // Stream Deck icon library PNGs are white/colored glyphs on solid black; key black to alpha.
-        for (let idx = 0; idx < data.length; idx += 4) {
-          const r = data[idx];
-          const g = data[idx + 1];
-          const b = data[idx + 2];
-          const maxRgb = Math.max(r, g, b);
-          if (maxRgb <= 8) {
-            data[idx + 3] = 0;
-          } else {
-            data[idx] = Math.min(255, Math.round((r * 255) / maxRgb));
-            data[idx + 1] = Math.min(255, Math.round((g * 255) / maxRgb));
-            data[idx + 2] = Math.min(255, Math.round((b * 255) / maxRgb));
-            data[idx + 3] = maxRgb;
-          }
-        }
-        pCtx.putImageData(imgData, 0, 0);
-        sourceForShadow = probe;
       }
 
       const outCanvas = document.createElement("canvas");
@@ -1316,11 +1504,21 @@
       const pngBytes = new Uint8Array(await pngBlob.arrayBuffer());
       const previewLoaded = await loadImageFromBlob(pngBlob);
       alterOverlayUrls.push(previewLoaded.url);
-      return { img: previewLoaded.img, pngBytes };
+      return { rawBytes: bytes, filenameHint: filenameHint || "icon.png", img: previewLoaded.img, pngBytes };
     } catch {
       return null;
     }
   }
+
+  async function prepareOverlayIcon(zip, pageDir, relPath) {
+    if (!relPath) return null;
+    const entry = findZipEntryCaseInsensitive(zip, `${pageDir}/${relPath}`);
+    if (!entry) return null;
+    const bytes = await entry.async("uint8array");
+    return prepareOverlayFromBytes(bytes, relPath, false);
+  }
+
+  let pendingMetaRestore = null;
 
   async function loadOverlaysForSelectedPage() {
     clearAlterOverlays();
@@ -1345,10 +1543,9 @@
         }
         const activeIdx =
           k.activeState >= 0 && k.activeState < stateOverlays.length ? k.activeState : 0;
-        const previewEntry = stateOverlays[activeIdx] || stateOverlays.find(Boolean) || null;
-        if (previewEntry || stateOverlays.some(Boolean)) {
+        if (stateOverlays.some(Boolean)) {
           nextMap.set(`${k.col},${k.row}`, {
-            previewImg: previewEntry ? previewEntry.img : null,
+            activeState: activeIdx,
             stateOverlays,
           });
         }
@@ -1356,10 +1553,136 @@
 
       if (selectedAlterPage === pageSnapshot) {
         alterOverlayMap = nextMap;
+        updateKeyEditorUI();
         renderDeckPreviewFrame();
       }
     } catch {
       // Ignore preview overlay errors
+    }
+  }
+
+  async function restoreMetaFromArchive(zip) {
+    const metaEntry = zip.files[`${META_DIR}/meta.json`];
+    if (!metaEntry) return;
+    try {
+      const meta = JSON.parse(await metaEntry.async("string"));
+      if (!meta || typeof meta !== "object") return;
+
+      if (meta.model && MODELS[meta.model]) {
+        setSelectedModel(meta.model);
+      }
+      if (meta.fitMode === "fill" || meta.fitMode === "stretch") {
+        fitMode = meta.fitMode;
+        fitModeSelect.value = fitMode;
+      }
+      if (Number.isFinite(meta.cropZoom)) {
+        cropZoom = Math.max(1, Math.min(4, meta.cropZoom));
+        zoomInput.value = String(cropZoom);
+        zoomValue.textContent = `${cropZoom.toFixed(1)}×`;
+      }
+      if (Number.isFinite(meta.panX)) panX = Math.max(-1, Math.min(1, meta.panX));
+      if (Number.isFinite(meta.panY)) panY = Math.max(-1, Math.min(1, meta.panY));
+      if (Number.isFinite(meta.gapPct)) {
+        gapInput.value = String(meta.gapPct);
+        gapValue.textContent = `${gapInput.value}%`;
+      }
+      if (Number.isFinite(meta.fps)) {
+        fpsInput.value = String(meta.fps);
+        fpsValue.textContent = fpsInput.value;
+      }
+      if (Number.isFinite(meta.quality)) {
+        qualityInput.value = String(meta.quality);
+        qualityValue.textContent = qualityInput.value;
+      }
+      if (Number.isFinite(meta.playbackSpeed)) {
+        playbackSpeed = meta.playbackSpeed;
+        $("speed-input").value = String(playbackSpeed);
+        $("speed-value").textContent = playbackSpeed.toFixed(2);
+      }
+      if (typeof meta.overlayIcons === "boolean" && alterOverlayIconsCheckbox) {
+        alterOverlayIconsCheckbox.checked = meta.overlayIcons;
+      }
+
+      if (meta.targetProfileId) {
+        const pMatch = alterProfiles.find((p) => p.id === meta.targetProfileId);
+        if (pMatch) {
+          alterProfileSelect.value = pMatch.id;
+          populateAlterPages(pMatch);
+          if (meta.targetPageId) {
+            const pgMatch = pMatch.pages.find((pg) => pg.id === meta.targetPageId);
+            if (pgMatch) {
+              alterPageSelect.value = pgMatch.id;
+              selectedAlterPage = pgMatch;
+              updateAlterStatus();
+              syncDeckKeyStates();
+              updateGenerateButtonState();
+            }
+          }
+        }
+      }
+
+      // Restore original icons & custom overlays saved in _sd_screensaver
+      if (meta.originals && typeof meta.originals === "object") {
+        const restoredOrigMap = new Map(alterOverlayMap);
+        for (const [coordKey, arr] of Object.entries(meta.originals)) {
+          if (!Array.isArray(arr)) continue;
+          const stateOverlays = [];
+          for (const item of arr) {
+            if (!item || !item.path || !zip.files[item.path]) {
+              stateOverlays.push(null);
+              continue;
+            }
+            const bytes = await zip.files[item.path].async("uint8array");
+            stateOverlays.push(await prepareOverlayFromBytes(bytes, item.filenameHint || item.path, false));
+          }
+          if (stateOverlays.some(Boolean)) {
+            const existing = restoredOrigMap.get(coordKey);
+            restoredOrigMap.set(coordKey, {
+              activeState: existing ? existing.activeState : 0,
+              stateOverlays,
+            });
+          }
+        }
+        alterOverlayMap = restoredOrigMap;
+      }
+
+      customKeyOverlays = new Map();
+      if (meta.customOverlays && typeof meta.customOverlays === "object") {
+        for (const [coordKey, arr] of Object.entries(meta.customOverlays)) {
+          if (!Array.isArray(arr)) continue;
+          const list = [];
+          for (const item of arr) {
+            if (!item) {
+              list.push(null);
+              continue;
+            }
+            let customObj = null;
+            if (item.path && zip.files[item.path]) {
+              const bytes = await zip.files[item.path].async("uint8array");
+              customObj = await prepareOverlayFromBytes(bytes, item.filenameHint || "icon.png", true);
+            }
+            list.push({ custom: customObj, removed: Boolean(item.removed) });
+          }
+          if (list.length > 0) customKeyOverlays.set(coordKey, list);
+        }
+      }
+
+      if (meta.sourceMedia && meta.sourceMedia.path && zip.files[meta.sourceMedia.path]) {
+        const srcBytes = await zip.files[meta.sourceMedia.path].async("uint8array");
+        const srcName = meta.sourceMedia.filename || "source.mp4";
+        pendingMetaRestore = {
+          trimStart: Number.isFinite(meta.trimStart) ? meta.trimStart : null,
+          trimEnd: Number.isFinite(meta.trimEnd) ? meta.trimEnd : null,
+        };
+        const srcFile = new File([srcBytes], srcName);
+        handleFile(srcFile);
+      } else {
+        drawGridOverlay();
+        renderDeckPreviewFrame();
+      }
+      updateKeyEditorUI();
+    } catch {
+      // Ignore malformed metadata
     }
   }
 
@@ -1499,6 +1822,9 @@
 
       alterArchiveFile = file;
       alterProfiles = profiles;
+      customKeyOverlays = new Map();
+      selectedKeyCoord = null;
+      selectedKeyStateIdx = 0;
       alterProfileSelect.innerHTML = "";
       for (const profile of profiles) {
         const opt = document.createElement("option");
@@ -1509,6 +1835,8 @@
 
       alterSelectors.classList.remove("hidden");
       populateAlterPages(profiles[0]);
+      const zipForMeta = await JSZip.loadAsync(file);
+      await restoreMetaFromArchive(zipForMeta);
     } catch (err) {
       showError(
         `Could not read Stream Deck archive: ${err && err.message ? err.message : String(err)}`
@@ -1667,6 +1995,83 @@
     }
   }
 
+  async function writeMetaToArchive(zip) {
+    // Remove any previous _sd_screensaver files so stale assets don't linger
+    for (const key of Object.keys(zip.files)) {
+      if (key.startsWith(`${META_DIR}/`)) {
+        zip.remove(key);
+      }
+    }
+
+    const srcExt = getRawExtension(selectedFile.name) || getExtension(selectedFile.name) || "mp4";
+    const sourcePath = `${META_DIR}/source.${srcExt}`;
+    zip.file(sourcePath, await selectedFile.arrayBuffer());
+
+    const originalsMeta = {};
+    for (const [coordKey, info] of alterOverlayMap.entries()) {
+      if (!info || !Array.isArray(info.stateOverlays)) continue;
+      const arr = [];
+      for (let sIdx = 0; sIdx < info.stateOverlays.length; sIdx++) {
+        const ov = info.stateOverlays[sIdx];
+        if (!ov || !ov.rawBytes) {
+          arr.push(null);
+          continue;
+        }
+        const ext = getRawExtension(ov.filenameHint || "icon.png") || "png";
+        const path = `${META_DIR}/originals/${coordKey.replace(",", "_")}_s${sIdx}.${ext}`;
+        zip.file(path, ov.rawBytes);
+        arr.push({ path, filenameHint: ov.filenameHint || `icon.${ext}` });
+      }
+      if (arr.some(Boolean)) originalsMeta[coordKey] = arr;
+    }
+
+    const customMeta = {};
+    for (const [coordKey, list] of customKeyOverlays.entries()) {
+      if (!Array.isArray(list)) continue;
+      const arr = [];
+      for (let sIdx = 0; sIdx < list.length; sIdx++) {
+        const item = list[sIdx];
+        if (!item || (!item.custom && !item.removed)) {
+          arr.push(null);
+          continue;
+        }
+        let path = null;
+        let filenameHint = null;
+        if (item.custom && item.custom.rawBytes) {
+          const ext = getRawExtension(item.custom.filenameHint || "icon.png") || "png";
+          path = `${META_DIR}/overlays/${coordKey.replace(",", "_")}_s${sIdx}.${ext}`;
+          filenameHint = item.custom.filenameHint || `icon.${ext}`;
+          zip.file(path, item.custom.rawBytes);
+        }
+        arr.push({ path, filenameHint, removed: Boolean(item.removed) });
+      }
+      if (arr.some(Boolean)) customMeta[coordKey] = arr;
+    }
+
+    const meta = {
+      version: 1,
+      model: selectedModel,
+      outputMode,
+      targetProfileId: selectedAlterProfile ? selectedAlterProfile.id : null,
+      targetPageId: selectedAlterPage ? selectedAlterPage.id : null,
+      fitMode,
+      cropZoom,
+      panX,
+      panY,
+      gapPct: Number(gapInput.value),
+      fps: Number(fpsInput.value),
+      quality: Number(qualityInput.value),
+      playbackSpeed,
+      trimStart: isTrimmed() ? trimStart : null,
+      trimEnd: isTrimmed() ? trimEnd : null,
+      overlayIcons: Boolean(alterOverlayIconsCheckbox && alterOverlayIconsCheckbox.checked),
+      sourceMedia: { filename: selectedFile.name, path: sourcePath },
+      originals: originalsMeta,
+      customOverlays: customMeta,
+    };
+    zip.file(`${META_DIR}/meta.json`, JSON.stringify(meta, null, 2));
+  }
+
   async function generateProfile() {
     if (!selectedFile || isBusy) return;
     if (outputMode === "alter" && (!alterArchiveFile || !selectedAlterPage)) return;
@@ -1701,19 +2106,18 @@
           throw new Error("No Keypad buttons found on the selected page within the current grid.");
         }
 
-        const keepOverlays = Boolean(alterOverlayIconsCheckbox && alterOverlayIconsCheckbox.checked);
         const tasks = [];
         const stateImageAssignments = [];
 
         for (const { i, j } of coords) {
           const action = actions[`${i},${j}`];
           if (!action) continue;
-          const overlayInfo = keepOverlays ? alterOverlayMap.get(`${i},${j}`) : null;
           const states = Array.isArray(action.States) && action.States.length > 0 ? action.States : null;
 
           if (!states) {
+            const ov = getEffectiveOverlay(i, j, 0);
             const outputName = `segment_${i}_${j}.webp`;
-            tasks.push({ i, j, outputName, overlayPngBytes: null });
+            tasks.push({ i, j, outputName, overlayPngBytes: ov ? ov.pngBytes : null });
             stateImageAssignments.push({ action, stateIndex: -1, relPath: `Images/${outputName}` });
             continue;
           }
@@ -1723,11 +2127,10 @@
           for (let sIdx = 0; sIdx < states.length; sIdx++) {
             const state = states[sIdx];
             if (!state || typeof state !== "object") continue;
-            const stateOverlay =
-              overlayInfo && overlayInfo.stateOverlays && overlayInfo.stateOverlays[sIdx]
-                ? overlayInfo.stateOverlays[sIdx]
-                : null;
-            const dedupeKey = stateOverlay && state.Image ? state.Image : "__plain__";
+            const stateOverlay = getEffectiveOverlay(i, j, sIdx);
+            const dedupeKey = stateOverlay
+              ? `${stateOverlay.filenameHint}:${stateOverlay.pngBytes.byteLength}`
+              : "__plain__";
             let outputName = seenForKey.get(dedupeKey);
             if (!outputName) {
               const suffix = seenForKey.size === 0 ? "" : `_s${sIdx}`;
@@ -1799,13 +2202,21 @@
         const tasks = [];
         for (let i = 0; i < cols; i++) {
           for (let j = 0; j < rows; j++) {
-            tasks.push({ i, j, outputName: `segment_${i}_${j}.webp`, overlayPngBytes: null });
+            const ov = getEffectiveOverlay(i, j, 0);
+            tasks.push({
+              i,
+              j,
+              outputName: `segment_${i}_${j}.webp`,
+              overlayPngBytes: ov ? ov.pngBytes : null,
+            });
           }
         }
         await encodeTilesForCoords(tasks, imagesDir, zip);
         outFileName = `${profileName}.streamDeckProfile`;
       }
 
+      setStatus("Saving editor metadata…", 94);
+      await writeMetaToArchive(zip);
       setStatus("Packaging archive…", 96);
       generatedBlob = await zip.generateAsync({ type: "blob" });
       generatedFileName = outFileName;
@@ -1948,9 +2359,43 @@
 
   if (alterOverlayIconsCheckbox) {
     alterOverlayIconsCheckbox.addEventListener("change", () => {
+      updateKeyEditorUI();
       renderDeckPreviewFrame();
     });
   }
+
+  keyUploadIconBtn.addEventListener("click", () => {
+    if (!selectedKeyCoord) return;
+    keyIconInput.click();
+  });
+
+  keyIconInput.addEventListener("change", () => {
+    if (!selectedKeyCoord || !keyIconInput.files || !keyIconInput.files[0]) return;
+    attachCustomIconFile(selectedKeyCoord.i, selectedKeyCoord.j, selectedKeyStateIdx, keyIconInput.files[0]);
+    keyIconInput.value = "";
+  });
+
+  keyRestoreIconBtn.addEventListener("click", () => {
+    if (!selectedKeyCoord) return;
+    const key = `${selectedKeyCoord.i},${selectedKeyCoord.j}`;
+    const list = customKeyOverlays.get(key);
+    if (list && list[selectedKeyStateIdx]) {
+      list[selectedKeyStateIdx] = null;
+      if (list.every((x) => !x)) customKeyOverlays.delete(key);
+    }
+    updateKeyEditorUI();
+    renderDeckPreviewFrame();
+  });
+
+  keyRemoveIconBtn.addEventListener("click", () => {
+    if (!selectedKeyCoord) return;
+    const key = `${selectedKeyCoord.i},${selectedKeyCoord.j}`;
+    const list = customKeyOverlays.get(key) || [];
+    list[selectedKeyStateIdx] = { custom: null, removed: true };
+    customKeyOverlays.set(key, list);
+    updateKeyEditorUI();
+    renderDeckPreviewFrame();
+  });
 
   modelButtons.forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -2037,6 +2482,8 @@
     renderDeckPreviewFrame();
   });
 
+  let dragStartKeyEl = null;
+
   deckChassis.addEventListener("pointerdown", (e) => {
     if (!videoWidth || !videoHeight) return;
     isDraggingDeck = true;
@@ -2044,6 +2491,7 @@
     dragStartY = e.clientY;
     dragStartPanX = panX;
     dragStartPanY = panY;
+    dragStartKeyEl = e.target && e.target.closest ? e.target.closest(".deck-key") : null;
     deckChassis.classList.add("dragging");
     deckChassis.setPointerCapture(e.pointerId);
   });
@@ -2076,6 +2524,13 @@
     if (e && deckChassis.hasPointerCapture(e.pointerId)) {
       deckChassis.releasePointerCapture(e.pointerId);
     }
+    if (e && dragStartKeyEl && dragStartKeyEl.dataset.col !== undefined) {
+      const dist = Math.hypot(e.clientX - dragStartX, e.clientY - dragStartY);
+      if (dist < 5) {
+        selectDeckKey(Number(dragStartKeyEl.dataset.col), Number(dragStartKeyEl.dataset.row), 0);
+      }
+    }
+    dragStartKeyEl = null;
   };
   deckChassis.addEventListener("pointerup", endDeckDrag);
   deckChassis.addEventListener("pointercancel", endDeckDrag);
