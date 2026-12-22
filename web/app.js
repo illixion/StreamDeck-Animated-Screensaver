@@ -108,9 +108,23 @@
   }
 
   function showError(message) {
+    console.error("[StreamDeck Screensaver]", message);
+    statusArea.classList.add("hidden");
     errorBox.textContent = message;
     errorBox.classList.remove("hidden");
   }
+
+  window.addEventListener("error", (e) => {
+    if (e && e.message) showError(`Unexpected error: ${e.message}`);
+  });
+
+  window.addEventListener("unhandledrejection", (e) => {
+    const reason = e && e.reason;
+    const msg = reason && reason.message ? reason.message : String(reason || "Unknown error");
+    showError(`Unexpected error: ${msg}`);
+    isBusy = false;
+    generateBtn.disabled = !selectedFile || !(videoWidth || (isImageFile && imagePreview.naturalWidth));
+  });
 
   function clearError() {
     errorBox.classList.add("hidden");
@@ -346,18 +360,41 @@
     }
   }
 
+  function waitForMediaEvent(el, eventName, timeoutMs, settleMs = 0) {
+    return new Promise((res) => {
+      let finished = false;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        el.removeEventListener(eventName, onEvent);
+        if (settleMs > 0) setTimeout(res, settleMs);
+        else res();
+      };
+      const onEvent = () => finish();
+      const timer = setTimeout(finish, timeoutMs);
+      el.addEventListener(eventName, onEvent, { once: true });
+    });
+  }
+
   async function anyFrameVisible() {
     const dur = Number.isFinite(videoPreview.duration) ? videoPreview.duration : 0;
     if (!dur) return false;
     for (const f of [0.1, 0.25, 0.4, 0.55, 0.7, 0.85]) {
-      await new Promise((res) => {
-        const done = () => setTimeout(res, 80);
-        videoPreview.addEventListener("seeked", done, { once: true });
-        videoPreview.currentTime = dur * f;
-      });
+      const targetTime = dur * f;
+      if (Math.abs(videoPreview.currentTime - targetTime) > 0.01) {
+        const wait = waitForMediaEvent(videoPreview, "seeked", 1000, 80);
+        videoPreview.currentTime = targetTime;
+        await wait;
+      }
       if (!frameLooksBlack()) return true;
     }
     return false;
+  }
+
+  function lastLogLine() {
+    const lines = ffmpegLog.textContent.trim().split("\n").filter(Boolean);
+    return lines.length ? lines[lines.length - 1] : "";
   }
 
   // Re-encode to H.264 MP4 with ffmpeg.wasm so any browser can preview it.
@@ -372,16 +409,23 @@
       if (progress >= 0 && progress <= 1) setStatus("Converting preview with ffmpeg…", 5 + progress * 90);
     };
     ff.on("progress", onProgress);
-    await ff.exec([
-      "-i", inName, "-an", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28",
-      "-pix_fmt", "yuv420p", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-movflags", "+faststart", "-y", outName,
-    ]);
-    ff.off("progress", onProgress);
-    const data = await ff.readFile(outName);
-    await ff.deleteFile(inName).catch(() => {});
-    await ff.deleteFile(outName).catch(() => {});
-    if (token !== previewToken) return null;
-    return URL.createObjectURL(new Blob([data.buffer], { type: "video/mp4" }));
+    try {
+      const rc = await ff.exec([
+        "-i", inName, "-an", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28",
+        "-pix_fmt", "yuv420p", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-movflags", "+faststart", "-y", outName,
+      ]);
+      if (rc !== 0) {
+        const detail = lastLogLine();
+        throw new Error(`ffmpeg preview transcode exited with code ${rc}${detail ? `: ${detail}` : ""}`);
+      }
+      const data = await ff.readFile(outName);
+      if (token !== previewToken) return null;
+      return URL.createObjectURL(new Blob([data.buffer], { type: "video/mp4" }));
+    } finally {
+      ff.off("progress", onProgress);
+      await ff.deleteFile(inName).catch(() => {});
+      await ff.deleteFile(outName).catch(() => {});
+    }
   }
 
   let previewToken = 0;
@@ -423,9 +467,18 @@
     };
 
     let handled = false;
+    const loadTimeout = setTimeout(() => {
+      if (token !== previewToken || handled) return;
+      handled = true;
+      if (!isFallback) return fallbackVideoPreview(file);
+      fileDimsEl.textContent = "Preview timed out";
+      showError("Timed out waiting for the browser to decode this video.");
+    }, 12000);
+
     videoPreview.onloadeddata = () => {
       if (token !== previewToken || handled) return;
       handled = true;
+      clearTimeout(loadTimeout);
       if (!isFallback) {
         // Wait for a decoded frame, then check it isn't all black.
         // Safari may never fire the frame callback, so also use a timeout.
@@ -437,11 +490,17 @@
           if (!frameLooksBlack()) return startPreview();
           // Black first frame may just be a fade-in: sample later positions
           // and only fall back if every sample is black.
-          anyFrameVisible().then((visible) => {
-            if (token !== previewToken) return;
-            if (visible) startPreview();
-            else fallbackVideoPreview(file);
-          });
+          anyFrameVisible()
+            .then((visible) => {
+              if (token !== previewToken) return;
+              if (visible) startPreview();
+              else fallbackVideoPreview(file);
+            })
+            .catch((err) => {
+              if (token !== previewToken) return;
+              console.error(err);
+              fallbackVideoPreview(file);
+            });
         };
         videoPreview.muted = true;
         videoPreview.play().catch(() => {});
@@ -455,6 +514,9 @@
     };
 
     videoPreview.onerror = () => {
+      if (token !== previewToken || handled) return;
+      handled = true;
+      clearTimeout(loadTimeout);
       if (!isFallback) return fallbackVideoPreview(file);
       fileDimsEl.textContent = "Preview unavailable";
       showError("Your browser could not decode this video format to preview it.");
@@ -778,28 +840,30 @@
     // it (invisibly) and nudge it with a play/pause before seeking.
     vid.style.cssText = "position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none";
     document.body.appendChild(vid);
-    vid.src = videoPreview.currentSrc || videoPreview.src;
-    await new Promise((res) => {
-      vid.onloadeddata = res;
-      vid.onerror = res;
-    });
-    try { await vid.play(); } catch (e) {}
-    vid.pause();
-    for (let k = 0; k < count && token === thumbToken; k++) {
-      const c = document.createElement("canvas");
-      c.width = 96;
-      c.height = Math.round(96 * (videoHeight / videoWidth)) || 54;
-      c.className = "timeline-thumb";
-      strip.appendChild(c);
-      await new Promise((res) => {
-        vid.onseeked = () => setTimeout(res, 60);
+    try {
+      vid.src = videoPreview.currentSrc || videoPreview.src;
+      await Promise.race([
+        waitForMediaEvent(vid, "loadeddata", 5000),
+        waitForMediaEvent(vid, "error", 5000),
+      ]);
+      try { await vid.play(); } catch (e) {}
+      vid.pause();
+      for (let k = 0; k < count && token === thumbToken; k++) {
+        const c = document.createElement("canvas");
+        c.width = 96;
+        c.height = Math.round(96 * (videoHeight / videoWidth)) || 54;
+        c.className = "timeline-thumb";
+        strip.appendChild(c);
+        const waitSeek = waitForMediaEvent(vid, "seeked", 1000, 60);
         vid.currentTime = ((k + 0.5) / count) * videoDuration;
-      });
-      try { c.getContext("2d").drawImage(vid, 0, 0, c.width, c.height); } catch (e) {}
+        await waitSeek;
+        try { c.getContext("2d").drawImage(vid, 0, 0, c.width, c.height); } catch (e) {}
+      }
+    } finally {
+      vid.removeAttribute("src");
+      vid.load();
+      vid.remove();
     }
-    vid.removeAttribute("src");
-    vid.load();
-    vid.remove();
   }
 
   function initTrim() {
@@ -1010,7 +1074,7 @@
             const pct = 8 + (completed / totalKeys) * 86;
             setStatus(`Encoding key ${completed + 1} of ${totalKeys} (${i},${j})…`, pct);
 
-            await ff.exec([
+            const rc = await ff.exec([
               ...(isTrimmed()
                 ? ["-ss", trimStart.toFixed(3), "-t", (trimEnd - trimStart).toFixed(3)]
                 : []),
@@ -1025,6 +1089,10 @@
               "-y",
               outputName,
             ]);
+            if (rc !== 0) {
+              const detail = lastLogLine();
+              throw new Error(`ffmpeg failed on key (${i},${j}) with exit code ${rc}${detail ? `: ${detail}` : ""}`);
+            }
 
             const data = await ff.readFile(outputName);
             zip.file(`${imagesDir}/${outputName}`, data);
